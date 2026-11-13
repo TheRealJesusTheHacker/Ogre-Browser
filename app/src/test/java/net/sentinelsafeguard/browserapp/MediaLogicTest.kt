@@ -174,4 +174,49 @@ class MediaLogicTest {
             MediaLogic.playbackStateCode(state("a", playing = false)),
         )
     }
+
+    // -- playback diagnostics (1.1.1, WS4) --------------------------
+
+    @Test
+    fun playbackDiagTransitionStampsStateAndReason() {
+        val before = net.sentinelsafeguard.browserapp.media.PlaybackDiagSnapshot()
+        val after = net.sentinelsafeguard.browserapp.media.PlaybackDiag.transition(
+            before,
+            net.sentinelsafeguard.browserapp.media.PlaybackServiceState.RUNNING,
+            "service foreground (playing)",
+            1234L,
+        )
+        assertEquals(
+            net.sentinelsafeguard.browserapp.media.PlaybackServiceState.RUNNING,
+            after.serviceState,
+        )
+        assertEquals("service foreground (playing)", after.lastTransition)
+        assertEquals(1234L, after.atMs)
+        assertEquals(
+            "state=running last=service foreground (playing)",
+            after.describe(),
+        )
+    }
+
+    @Test
+    fun playbackDiagStateKeysAreStable() {
+        assertEquals(
+            "stopped",
+            net.sentinelsafeguard.browserapp.media.PlaybackDiag.stateKey(
+                net.sentinelsafeguard.browserapp.media.PlaybackServiceState.STOPPED,
+            ),
+        )
+        assertEquals(
+            "starting",
+            net.sentinelsafeguard.browserapp.media.PlaybackDiag.stateKey(
+                net.sentinelsafeguard.browserapp.media.PlaybackServiceState.STARTING,
+            ),
+        )
+        assertEquals(
+            "running",
+            net.sentinelsafeguard.browserapp.media.PlaybackDiag.stateKey(
+                net.sentinelsafeguard.browserapp.media.PlaybackServiceState.RUNNING,
+            ),
+        )
+    }
 }

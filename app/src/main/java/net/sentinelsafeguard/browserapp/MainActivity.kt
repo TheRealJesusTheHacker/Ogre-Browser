@@ -14,6 +14,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 1.1.1 insets (WS2): edge-to-edge with Emerald Depth
+        // bars; roots consume the insets (ui/Insets.kt).
+        net.sentinelsafeguard.browserapp.ui.applySentinelSystemBars(this)
         if (savedInstanceState == null) {
             vm.handleViewIntent(intent)
         }

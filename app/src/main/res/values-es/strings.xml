@@ -147,6 +147,37 @@
     <string name="tor_connecting_body">Tor está creando un circuito. No se carga ninguna página hasta confirmar la conexión: una pestaña Tor nunca se carga sin Tor.</string>
     <string name="tor_failed_generic">Tor no pudo conectarse. No se cargó ninguna página sin Tor.</string>
     <string name="tor_failed_prefs">El enrutamiento Tor no pudo configurarse de forma segura, así que no se cargó nada.</string>
+    <!-- 1.1.1: línea de etapa del fallo (la etapa localizada;
+         el error capturado después es un dato, literal). -->
+    <string name="tor_failure_detail">Etapa fallida: %1$s — %2$s</string>
+    <string name="tor_stage_service_start">Inicio del servicio Tor</string>
+    <string name="tor_stage_broadcast_wait">Espera del servicio Tor</string>
+    <string name="tor_stage_socks_probe">Comprobación de la conexión Tor</string>
+    <string name="tor_stage_prefs">Configuración del enrutamiento Tor</string>
+    <string name="tor_stage_runtime">Inicio del motor del navegador Tor</string>
+    <!-- 1.1.1: vista de conexiones Tor. -->
+    <string name="tor_connections_title">Conexiones Tor</string>
+    <string name="tor_connections_privacy">Se muestra en vivo desde tu proceso Tor. Nada de esto se guarda.</string>
+    <string name="tor_connections_scope">Estos son los circuitos y flujos Tor propios de este dispositivo. Esta vista no puede mostrar el tráfico de nadie más.</string>
+    <string name="tor_connections_waiting">Tor aún no está conectado. Los circuitos y flujos aparecerán aquí cuando Tor se conecte.</string>
+    <string name="tor_connections_circuits">Circuitos</string>
+    <string name="tor_connections_no_circuits">No hay circuitos construidos ahora mismo.</string>
+    <string name="tor_connections_streams">Flujos</string>
+    <string name="tor_connections_no_streams">No hay flujos activos ahora mismo.</string>
+    <string name="tor_connections_circuit_header">Circuito %1$s · %2$s</string>
+    <string name="tor_connections_stream_meta">%1$s · va por el circuito %2$s</string>
+    <string name="tor_connections_relay_meta">IP %1$s · País %2$s</string>
+    <string name="tor_connections_unavailable">no disponible</string>
+    <string name="tor_hop_entry">Entrada</string>
+    <string name="tor_hop_middle">Intermedio</string>
+    <string name="tor_hop_exit">Salida</string>
+    <!-- 1.1.1: diagnóstico de reproducción (Ajustes). El texto
+         del cambio es un dato capturado en vivo. -->
+    <string name="playback_diag_running">Servicio de reproducción: en ejecución</string>
+    <string name="playback_diag_starting">Servicio de reproducción: iniciando</string>
+    <string name="playback_diag_stopped">Servicio de reproducción: detenido</string>
+    <string name="playback_diag_last">Último cambio: %1$s</string>
+    <string name="playback_diag_note">Estado en vivo solo de esta sesión: se reinicia cuando la app se reinicia.</string>
     <string name="tor_failed_proxy_lost">Se perdió la conexión Tor, así que este espacio Tor se cerró en lugar de cargar algo sin Tor.</string>
     <string name="tor_close_space">Cerrar el espacio Tor</string>
     <string name="tor_notification_channel">Conexión Tor</string>

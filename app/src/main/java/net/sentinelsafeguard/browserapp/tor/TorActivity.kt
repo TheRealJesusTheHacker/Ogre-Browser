@@ -85,7 +85,9 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
 import net.sentinelsafeguard.browserapp.ui.ChromeLogic
 import net.sentinelsafeguard.browserapp.ui.OmniboxIndicator
 import net.sentinelsafeguard.browserapp.ui.SentinelOmnibox
+import net.sentinelsafeguard.browserapp.ui.TorFailureLine
 import net.sentinelsafeguard.browserapp.ui.rememberReducedMotion
+import net.sentinelsafeguard.browserapp.ui.sentinelInsets
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme
 import org.mozilla.geckoview.GeckoView
 import org.torproject.jni.TorService
@@ -117,6 +119,19 @@ class TorActivity : ComponentActivity() {
     private val selectedState = mutableStateOf<String?>(null)
     private val statusState = mutableStateOf(TorStatus.STARTING)
     private val errorState = mutableStateOf<String?>(null)
+
+    /** 1.1.1: the concrete failed stage + captured error for the
+     *  current FAILED state (TorFailure.kt) — set by whichever
+     *  path failed FIRST; a later generic completion never
+     *  overwrites an earlier concrete capture. */
+    private val failureState = mutableStateOf<TorFailureDetail?>(null)
+
+    /** Set when the owner taps "Tor connections" in this space:
+     *  the main window opens the connections view on return (the
+     *  control connection lives in the MAIN process — this
+     *  process's binder casts cannot reach it). */
+    @Volatile
+    private var openConnectionsRequested = false
     private val authState = mutableStateOf<AuthChallenge?>(null)
     private val fullScreenState = mutableStateOf(false)
     private val shields = ShieldCounts()
@@ -161,12 +176,31 @@ class TorActivity : ComponentActivity() {
                 return
             }
             if (intent?.action != TorService.ACTION_STATUS) {
-                if (intent?.action == TorService.ACTION_ERROR) failClosed("Tor reported an error")
+                if (intent?.action == TorService.ACTION_ERROR) {
+                    // 1.1.1: the daemon's message rides under
+                    // Intent.EXTRA_TEXT (bytecode-verified) — the
+                    // 1.0.x receiver discarded it for a generic
+                    // string. Capture it verbatim, stage
+                    // SERVICE_START.
+                    val daemonError = intent.getStringExtra(Intent.EXTRA_TEXT)
+                        ?: intent.getStringExtra(TorService.EXTRA_STATUS)
+                        ?: "Tor service reported an error with no message"
+                    failClosed(
+                        getString(R.string.tor_failed_generic),
+                        TorFailureDetail(TorFailureStage.SERVICE_START, daemonError),
+                    )
+                }
                 return
             }
             val status = intent.getStringExtra(TorService.EXTRA_STATUS) ?: return
             if (statusState.value == TorStatus.READY && status != TorService.STATUS_ON) {
-                failClosed(getString(R.string.tor_failed_proxy_lost))
+                failClosed(
+                    getString(R.string.tor_failed_proxy_lost),
+                    TorFailureDetail(
+                        TorFailureStage.SOCKS_PROBE,
+                        "Tor status left ON while space was READY (now: $status)",
+                    ),
+                )
             } else if (status == TorService.STATUS_ON && statusState.value == TorStatus.STARTING) {
                 // Runtime creation is the gate; broadcast alone
                 // does not create sessions.
@@ -176,6 +210,10 @@ class TorActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 1.1.1 insets (WS2): edge-to-edge with Emerald Depth
+        // bars in THIS process too — the owner's screenshot was
+        // taken in this very space, status icons over the header.
+        net.sentinelsafeguard.browserapp.ui.applySentinelSystemBars(this)
         Downloads.init(
             net.sentinelsafeguard.browserapp.data.DownloadsStore(
                 JsonFile(File(filesDir, "downloads.json")),
@@ -245,6 +283,30 @@ class TorActivity : ComponentActivity() {
             }
             runOnUiThread {
                 if (runtime == null) {
+                    // 1.1.1: stage-true failure, never the old
+                    // conflated tor_failed_prefs for every cause.
+                    // No live port after the full probe window is
+                    // the SOCKS_PROBE stage (with what was tried);
+                    // a created-then-failed runtime carries
+                    // TorRuntime's own captured stage (PREFS or
+                    // RUNTIME). If the receiver already failed
+                    // this space with a concrete capture (e.g. the
+                    // daemon's own error broadcast), THAT capture
+                    // stands — first concrete failure wins.
+                    val detail = when {
+                        failureState.value != null -> failureState.value
+                        effectivePort <= 0 -> TorFailureDetail(
+                            TorFailureStage.SOCKS_PROBE,
+                            "no live SOCKS listener on any candidate port " +
+                                "within 90s (intent extra=$socksPort)",
+                        )
+                        else -> TorRuntime.lastFailure
+                            ?: TorFailureDetail(
+                                TorFailureStage.PREFS,
+                                "runtime creation failed without a captured detail",
+                            )
+                    }
+                    failureState.value = detail
                     statusState.value = TorStatus.FAILED
                     errorState.value = getString(R.string.tor_failed_prefs)
                 } else {
@@ -290,7 +352,13 @@ class TorActivity : ComponentActivity() {
                 if (destroyed || statusState.value != TorStatus.READY) break
                 val port = torPortUsed
                 if (port > 0 && !probeSocks(port)) {
-                    failClosed(getString(R.string.tor_failed_proxy_lost))
+                    failClosed(
+                        getString(R.string.tor_failed_proxy_lost),
+                        TorFailureDetail(
+                            TorFailureStage.SOCKS_PROBE,
+                            "periodic probe to 127.0.0.1:$port failed while READY",
+                        ),
+                    )
                     break
                 }
             }
@@ -321,15 +389,40 @@ class TorActivity : ComponentActivity() {
 
     private fun writeBack() {
         TorSyncFile.write(this, tabsState.value, selectedState.value)
-        setResult(RESULT_OK)
+        setResult(
+            RESULT_OK,
+            Intent().putExtra(EXTRA_OPEN_CONNECTIONS, openConnectionsRequested),
+        )
+    }
+
+    /** "Tor connections" tapped in this space: hand back to the
+     *  main window, which owns the control connection and opens
+     *  the connections view. Tor itself keeps running — leaving
+     *  this space never stopped it (the stop rules live in the
+     *  main process tray/Settings). */
+    private fun openConnections() {
+        openConnectionsRequested = true
+        writeBack()
+        finish()
     }
 
     private fun selectedTab(): TabState? =
         tabsState.value.firstOrNull { it.id == selectedState.value }
 
-    private fun failClosed(reason: String) {
+    private fun failClosed(reason: String) = failClosed(reason, null)
+
+    /** Fail closed WITH the stage + captured error (1.1.1). The
+     *  FIRST concrete capture wins: a path that already recorded
+     *  its detail is never overwritten by a later, less-informed
+     *  failure (the 1.0.x io-block completion did exactly that
+     *  overwrite, which is part of why the device failure was
+     *  unreadable). */
+    private fun failClosed(reason: String, detail: TorFailureDetail?) {
         runOnUiThread {
             host?.closeAllTabs()
+            if (statusState.value != TorStatus.FAILED || failureState.value == null) {
+                failureState.value = detail ?: failureState.value
+            }
             statusState.value = TorStatus.FAILED
             errorState.value = reason
         }
@@ -467,7 +560,10 @@ class TorActivity : ComponentActivity() {
             selected?.let { host?.peekSession(it.id)?.goBack() }
         }
 
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                .sentinelInsets(),
+        ) {
             if (!fullScreenState.value) {
                 // Header: Tor status chip + honest Tor note + close.
                 Row(
@@ -581,7 +677,16 @@ class TorActivity : ComponentActivity() {
                             color = SentinelMuted,
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        // 1.1.1: the concrete stage + captured
+                        // error under the generic headline.
+                        failureState.value?.let { detail ->
+                            Spacer(Modifier.height(8.dp))
+                            TorFailureLine(detail)
+                        }
                         Spacer(Modifier.height(16.dp))
+                        TextButton(onClick = { openConnections() }) {
+                            Text(stringResource(R.string.tor_connections_title))
+                        }
                         TextButton(onClick = { closeSpace() }) {
                             Text(stringResource(R.string.tor_close_space))
                         }
@@ -605,6 +710,14 @@ class TorActivity : ComponentActivity() {
                         Text(stringResource(R.string.tor_space_title), style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(8.dp))
                         Text(stringResource(R.string.tor_home_note), color = SentinelMuted)
+                        Spacer(Modifier.height(16.dp))
+                        // 1.1.1 (WS3): the connections view
+                        // lives in the main process (it owns the
+                        // control connection) — this hands back
+                        // with the request flag set.
+                        TextButton(onClick = { openConnections() }) {
+                            Text(stringResource(R.string.tor_connections_title))
+                        }
                     }
                     else -> TorEngineSurface(tabId = selected.id)
                 }
@@ -802,6 +915,12 @@ class TorActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_SOCKS_PORT = "net.sentinelsafeguard.browserapp.TOR_SOCKS_PORT"
+
+        /** Result extra (1.1.1): true when the owner left this
+         *  space via "Tor connections" and the main window should
+         *  open the connections view on return. */
+        const val EXTRA_OPEN_CONNECTIONS =
+            "net.sentinelsafeguard.browserapp.OPEN_CONNECTIONS"
 
         /** Broadcast the main process sends when Clear Browsing
          *  Data runs (SB2-03): an open Tor space closes. Sent with

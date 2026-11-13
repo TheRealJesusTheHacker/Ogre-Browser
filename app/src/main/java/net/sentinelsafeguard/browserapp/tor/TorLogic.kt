@@ -28,6 +28,11 @@ data class TorTransportState(
     val probeOk: Boolean = false,
     val socksPort: Int = -1,
     val error: String? = null,
+    /** 1.1.1: the failed stage + the underlying error captured
+     *  at that moment (TorFailure.kt). Set exactly when FAILED;
+     *  the failure surfaces render it under the generic headline
+     *  so a screenshot is a diagnosis. */
+    val failure: TorFailureDetail? = null,
 ) {
     val isReady: Boolean get() = status == TorStatus.READY
 }
@@ -36,7 +41,10 @@ sealed interface TorEvent {
     data object StartRequested : TorEvent
     data class Broadcast(val status: String) : TorEvent
     data class ProbeResult(val ok: Boolean, val port: Int) : TorEvent
-    data class Error(val reason: String) : TorEvent
+    data class Error(
+        val reason: String,
+        val detail: TorFailureDetail? = null,
+    ) : TorEvent
     data object StopRequested : TorEvent
     data object Stopped : TorEvent
 }
@@ -51,7 +59,7 @@ object TorReadiness {
         when (event) {
             TorEvent.StartRequested ->
                 if (state.status == TorStatus.READY || state.status == TorStatus.STARTING) state
-                else TorTransportState(status = TorStatus.STARTING)
+                else TorTransportState(status = TorStatus.STARTING, failure = null)
 
             is TorEvent.Broadcast -> {
                 val withBroadcast = state.copy(broadcastStatus = event.status)
@@ -59,6 +67,7 @@ object TorReadiness {
                     STATUS_ON -> withBroadcast.copy(
                         status = if (withBroadcast.probeOk) TorStatus.READY else TorStatus.STARTING,
                         error = null,
+                        failure = null,
                     )
                     STATUS_STARTING -> withBroadcast.copy(
                         status = if (state.status == TorStatus.READY) TorStatus.STARTING else state.status.let {
@@ -91,6 +100,14 @@ object TorReadiness {
                         } else {
                             s.error
                         },
+                        failure = if (!event.ok && state.status == TorStatus.READY) {
+                            TorFailureDetail(
+                                TorFailureStage.SOCKS_PROBE,
+                                "TCP probe to 127.0.0.1:${event.port} failed after READY",
+                            )
+                        } else {
+                            s.failure
+                        },
                     )
                 }
             }
@@ -99,6 +116,8 @@ object TorReadiness {
                 status = TorStatus.FAILED,
                 error = event.reason,
                 probeOk = false,
+                failure = event.detail
+                    ?: TorFailureDetail(TorFailureStage.SERVICE_START, event.reason),
             )
 
             TorEvent.StopRequested ->

@@ -48,6 +48,16 @@ object TorRuntime {
     var prefsApplied: Boolean = false
         private set
 
+    /** 1.1.1: WHY the last createBlocking failed — stage +
+     *  captured error, read by TorActivity's failure surface.
+     *  1.0.x collapsed every failure here (runtime create
+     *  exception, per-pref batch result, latch timeout) into a
+     *  bare null and one generic string; that conflation is a
+     *  convicted diagnosability defect. Cleared on success. */
+    @Volatile
+    var lastFailure: TorFailureDetail? = null
+        private set
+
     val installer = ExtensionsInstaller()
 
     /** The exact pref set pinning this runtime to the Tor SOCKS
@@ -106,16 +116,39 @@ object TorRuntime {
                 // until a batch fully succeeds, this returns null.
                 val retryProxy = proxy
                     ?: runCatching { TorProxy("127.0.0.1", socksPort) }.getOrNull()
-                    ?: return null
+                    ?: run {
+                        lastFailure = TorFailureDetail(
+                            TorFailureStage.SOCKS_PROBE,
+                            "no valid SOCKS port for prefs retry (port=$socksPort)",
+                        )
+                        return null
+                    }
                 proxy = retryProxy
-                if (!applyProxyPrefs(retryProxy)) return null
+                val retryOutcome = applyProxyPrefs(retryProxy)
+                if (!retryOutcome.ok) {
+                    lastFailure = TorFailureDetail(TorFailureStage.PREFS, retryOutcome.error)
+                    return null
+                }
                 prefsApplied = true
+                lastFailure = null
                 honorPendingWipe(context, existing)
                 installer.install(existing)
                 return existing
             }
-            if (socksPort <= 0) return null
-            val torProxy = runCatching { TorProxy("127.0.0.1", socksPort) }.getOrNull() ?: return null
+            if (socksPort <= 0) {
+                lastFailure = TorFailureDetail(
+                    TorFailureStage.SOCKS_PROBE,
+                    "invalid SOCKS port $socksPort handed to runtime creation",
+                )
+                return null
+            }
+            val torProxy = runCatching { TorProxy("127.0.0.1", socksPort) }.getOrNull() ?: run {
+                lastFailure = TorFailureDetail(
+                    TorFailureStage.SOCKS_PROBE,
+                    "SOCKS proxy object refused port $socksPort",
+                )
+                return null
+            }
             proxy = torProxy
             val appContext = context.applicationContext
             val profileDir = File(appContext.filesDir, "gecko-profile-tor")
@@ -132,37 +165,81 @@ object TorRuntime {
                 // location — a recorded risk, never hidden, and
                 // never a retry loop.
                 profileArgumentUsed = false
-                runCatching {
+                val fallback = runCatching {
                     GeckoRuntime.create(appContext, SharedRuntimeSettings.build())
-                }.getOrNull() ?: return null
+                }
+                fallback.getOrNull() ?: run {
+                    // 1.1.1: BOTH create attempts failed — the
+                    // stage is RUNTIME and BOTH exceptions are the
+                    // captured error, never a bare null.
+                    val e2 = fallback.exceptionOrNull()
+                    lastFailure = TorFailureDetail(
+                        TorFailureStage.RUNTIME,
+                        "GeckoRuntime.create failed with -profile " +
+                            "(${t.javaClass.simpleName}: ${t.message}) and without " +
+                            "(${e2?.javaClass?.simpleName}: ${e2?.message})",
+                    )
+                    return null
+                }
             }
             runtime = created
-            if (!applyProxyPrefs(torProxy)) {
+            val prefsOutcome = applyProxyPrefs(torProxy)
+            if (!prefsOutcome.ok) {
+                lastFailure = TorFailureDetail(TorFailureStage.PREFS, prefsOutcome.error)
                 return null
             }
             prefsApplied = true
+            lastFailure = null
             honorPendingWipe(context, created)
             installer.install(created)
             return created
         }
     }
 
-    private fun applyProxyPrefs(torProxy: TorProxy): Boolean {
+    /** The prefs batch outcome WITH its evidence (1.1.1): which
+     *  prefs the engine refused, or that the batch timed out, or
+     *  the throwable it completed with — never a bare false. */
+    private data class PrefsOutcome(val ok: Boolean, val error: String)
+
+    private fun applyProxyPrefs(torProxy: TorProxy): PrefsOutcome {
         val latch = CountDownLatch(1)
-        val outcome = AtomicReference<Boolean?>(null)
-        GeckoPreferenceController.setGeckoPrefs(proxyPrefs(torProxy)).accept(
-            { map ->
-                // Map<String, Boolean>: per-pref success flags.
-                outcome.set(map != null && map.values.all { it })
-                latch.countDown()
-            },
-            {
-                outcome.set(false)
-                latch.countDown()
-            },
-        )
+        val outcome = AtomicReference<PrefsOutcome?>(null)
+        runCatching {
+            GeckoPreferenceController.setGeckoPrefs(proxyPrefs(torProxy)).accept(
+                { map ->
+                    // Map<String, Boolean>: per-pref success flags.
+                    if (map != null && map.values.all { it }) {
+                        outcome.set(PrefsOutcome(true, ""))
+                    } else {
+                        val refused = map?.filterValues { !it }?.keys
+                            ?.joinToString(", ") ?: "null result map"
+                        outcome.set(
+                            PrefsOutcome(false, "prefs refused by engine: $refused"),
+                        )
+                    }
+                    latch.countDown()
+                },
+                { throwable ->
+                    outcome.set(
+                        PrefsOutcome(
+                            false,
+                            "prefs batch failed: ${throwable?.javaClass?.simpleName}: ${throwable?.message}",
+                        ),
+                    )
+                    latch.countDown()
+                },
+            )
+        }.onFailure { throwable ->
+            return PrefsOutcome(
+                false,
+                "prefs batch could not start: ${throwable.javaClass.simpleName}: ${throwable.message}",
+            )
+        }
         val finished = runCatching { latch.await(15, TimeUnit.SECONDS) }.getOrDefault(false)
-        return finished && outcome.get() == true
+        if (!finished) {
+            return PrefsOutcome(false, "prefs batch did not answer within 15s")
+        }
+        return outcome.get() ?: PrefsOutcome(false, "prefs batch finished without an outcome")
     }
 
     fun get(): GeckoRuntime? = if (prefsApplied) runtime else null

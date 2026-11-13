@@ -147,6 +147,37 @@
     <string name="tor_connecting_body">Tor is building a circuit. No page loads until the connection is confirmed — a Tor tab never loads without Tor.</string>
     <string name="tor_failed_generic">Tor could not connect. No page was loaded without Tor.</string>
     <string name="tor_failed_prefs">Tor routing could not be set up safely, so nothing was loaded.</string>
+    <!-- 1.1.1: failure stage line (stage name localized; the
+         captured error after it is data, verbatim). -->
+    <string name="tor_failure_detail">Failed stage: %1$s — %2$s</string>
+    <string name="tor_stage_service_start">Tor service start</string>
+    <string name="tor_stage_broadcast_wait">Waiting for the Tor service</string>
+    <string name="tor_stage_socks_probe">Tor connection check</string>
+    <string name="tor_stage_prefs">Tor routing setup</string>
+    <string name="tor_stage_runtime">Tor browser engine start</string>
+    <!-- 1.1.1: Tor connections view. -->
+    <string name="tor_connections_title">Tor connections</string>
+    <string name="tor_connections_privacy">Shown live from your Tor process. Nothing here is stored.</string>
+    <string name="tor_connections_scope">These are this device\'s own Tor circuits and streams. This view cannot show anyone else\'s traffic.</string>
+    <string name="tor_connections_waiting">Tor is not connected yet. Circuits and streams appear here once Tor is connected.</string>
+    <string name="tor_connections_circuits">Circuits</string>
+    <string name="tor_connections_no_circuits">No circuits are built right now.</string>
+    <string name="tor_connections_streams">Streams</string>
+    <string name="tor_connections_no_streams">No active streams right now.</string>
+    <string name="tor_connections_circuit_header">Circuit %1$s · %2$s</string>
+    <string name="tor_connections_stream_meta">%1$s · rides circuit %2$s</string>
+    <string name="tor_connections_relay_meta">IP %1$s · Country %2$s</string>
+    <string name="tor_connections_unavailable">unavailable</string>
+    <string name="tor_hop_entry">Entry</string>
+    <string name="tor_hop_middle">Middle</string>
+    <string name="tor_hop_exit">Exit</string>
+    <!-- 1.1.1: playback diagnostics (Settings). The transition
+         text after the label is captured runtime data. -->
+    <string name="playback_diag_running">Playback service: running</string>
+    <string name="playback_diag_starting">Playback service: starting</string>
+    <string name="playback_diag_stopped">Playback service: stopped</string>
+    <string name="playback_diag_last">Last change: %1$s</string>
+    <string name="playback_diag_note">Live state from this session only — it resets when the app restarts.</string>
     <string name="tor_failed_proxy_lost">The Tor connection was lost, so this Tor space was closed rather than load anything without Tor.</string>
     <string name="tor_close_space">Close Tor space</string>
     <string name="tor_notification_channel">Tor connection</string>

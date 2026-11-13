@@ -6,6 +6,8 @@ import net.sentinelsafeguard.browserapp.tabs.TabStore
 import net.sentinelsafeguard.browserapp.tabs.TorProxy
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import net.sentinelsafeguard.browserapp.tor.TorEvent
+import net.sentinelsafeguard.browserapp.tor.TorFailureDetail
+import net.sentinelsafeguard.browserapp.tor.TorFailureStage
 import net.sentinelsafeguard.browserapp.tor.TorReadiness
 import net.sentinelsafeguard.browserapp.tor.TorStatus
 import net.sentinelsafeguard.browserapp.tor.TorTabSync
@@ -252,5 +254,66 @@ class TorLogicTest {
         // removed, not closed) — reopen yields nothing Tor.
         val reopened = store.reopenClosed()
         assertTrue(reopened == null || reopened.kind != TabKind.TOR)
+    }
+
+    // -- failure detail (1.1.1): stage + captured error -----------
+
+    @Test
+    fun errorEventCarriesItsStageAndCapturedError() {
+        var s = TorTransportState()
+        s = TorReadiness.reduce(s, TorEvent.StartRequested)
+        val detail = TorFailureDetail(
+            TorFailureStage.SERVICE_START,
+            "Unable to start tor: file not found",
+        )
+        s = TorReadiness.reduce(s, TorEvent.Error("daemon said no", detail))
+        assertEquals(TorStatus.FAILED, s.status)
+        assertEquals(detail, s.failure)
+        assertEquals(
+            "stage=service-start error=Unable to start tor: file not found",
+            s.failure!!.describe(),
+        )
+    }
+
+    @Test
+    fun errorEventWithoutDetailDefaultsToServiceStartStage() {
+        var s = TorTransportState()
+        s = TorReadiness.reduce(s, TorEvent.Error("boom"))
+        assertEquals(TorStatus.FAILED, s.status)
+        assertEquals(TorFailureStage.SERVICE_START, s.failure!!.stage)
+        assertEquals("boom", s.failure!!.error)
+    }
+
+    @Test
+    fun probeFailureAfterReadyIsStagedAsSocksProbe() {
+        var s = TorTransportState()
+        s = TorReadiness.reduce(s, TorEvent.StartRequested)
+        s = TorReadiness.reduce(s, TorEvent.ProbeResult(true, 9050))
+        s = TorReadiness.reduce(s, TorEvent.Broadcast("ON"))
+        assertTrue(s.isReady)
+        s = TorReadiness.reduce(s, TorEvent.ProbeResult(false, 9050))
+        assertEquals(TorStatus.FAILED, s.status)
+        assertEquals(TorFailureStage.SOCKS_PROBE, s.failure!!.stage)
+    }
+
+    @Test
+    fun failureClearsOnNewStartAndOnReady() {
+        var s = TorTransportState()
+        s = TorReadiness.reduce(s, TorEvent.Error("boom"))
+        assertTrue(s.failure != null)
+        s = TorReadiness.reduce(s, TorEvent.StartRequested)
+        assertNull(s.failure)
+        s = TorReadiness.reduce(s, TorEvent.Error("boom"))
+        s = TorReadiness.reduce(s, TorEvent.Broadcast("ON"))
+        assertNull(s.failure)
+    }
+
+    @Test
+    fun failureStageKeysAreStable() {
+        assertEquals("service-start", TorFailureDetail.stageKey(TorFailureStage.SERVICE_START))
+        assertEquals("broadcast-wait", TorFailureDetail.stageKey(TorFailureStage.BROADCAST_WAIT))
+        assertEquals("socks-probe", TorFailureDetail.stageKey(TorFailureStage.SOCKS_PROBE))
+        assertEquals("prefs", TorFailureDetail.stageKey(TorFailureStage.PREFS))
+        assertEquals("runtime", TorFailureDetail.stageKey(TorFailureStage.RUNTIME))
     }
 }

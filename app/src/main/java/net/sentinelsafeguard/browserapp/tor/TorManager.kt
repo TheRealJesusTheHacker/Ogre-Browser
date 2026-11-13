@@ -77,9 +77,24 @@ class TorManager(private val appContext: Context) {
                     if (status == TorReadiness.STATUS_OFF) apply(TorEvent.Stopped)
                 }
                 TorService.ACTION_ERROR -> {
-                    val reason = intent.getStringExtra(TorService.EXTRA_STATUS)
+                    // 1.1.1 CONVICTION (bytecode-verified on
+                    // tor-android TorService.broadcastError in
+                    // 0.4.7.14 AND 0.4.9.14): the daemon's message
+                    // rides under Intent.EXTRA_TEXT
+                    // ("android.intent.extra.TEXT"), NOT
+                    // EXTRA_STATUS. The 1.0.x code read
+                    // EXTRA_STATUS, so the real error was ALWAYS
+                    // discarded and replaced by the generic line
+                    // below — failures were undiagnosable.
+                    val reason = intent.getStringExtra(Intent.EXTRA_TEXT)
+                        ?: intent.getStringExtra(TorService.EXTRA_STATUS)
                         ?: "Tor reported an error"
-                    apply(TorEvent.Error(reason))
+                    apply(
+                        TorEvent.Error(
+                            reason,
+                            TorFailureDetail(TorFailureStage.SERVICE_START, reason),
+                        ),
+                    )
                 }
             }
         }
@@ -117,10 +132,27 @@ class TorManager(private val appContext: Context) {
         registerReceiver()
         // The keeper FGS startService()s TorService; binding here
         // is for port/info corroboration only.
-        runCatching {
+        // 1.1.1: a refused keeper start is no longer swallowed —
+        // it IS the failure (stage SERVICE_START, exception
+        // captured), because an unstarted keeper means the daemon
+        // can never come up and STARTING would spin forever.
+        val keeperStart = runCatching {
             appContext.startForegroundService(
                 Intent(appContext, TorKeeperService::class.java),
             )
+        }
+        if (keeperStart.isFailure) {
+            val e = keeperStart.exceptionOrNull()
+            apply(
+                TorEvent.Error(
+                    "Tor keeper service could not start",
+                    TorFailureDetail(
+                        TorFailureStage.SERVICE_START,
+                        "${e?.javaClass?.simpleName}: ${e?.message}",
+                    ),
+                ),
+            )
+            return
         }
         runCatching {
             appContext.bindService(
@@ -129,8 +161,33 @@ class TorManager(private val appContext: Context) {
                 Context.BIND_AUTO_CREATE,
             )
         }
+        scheduleSilenceWatchdog()
         // If Tor was already ON (e.g. manager recreated), probe.
         maybeProbe()
+    }
+
+    /** 1.1.1: total broadcast silence is a distinct diagnosis.
+     *  If TorService has not sent ANY status within the window,
+     *  its status channel never started (e.g. the service class
+     *  could not initialize) — stage BROADCAST_WAIT, so the
+     *  failure surface says so instead of spinning on STARTING
+     *  forever. If statuses ARE arriving, bootstrap is genuinely
+     *  in progress and this never fires. */
+    private fun scheduleSilenceWatchdog() {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val now = _state.value
+            if (now.status == TorStatus.STARTING && now.broadcastStatus == null) {
+                apply(
+                    TorEvent.Error(
+                        "Tor service sent no status",
+                        TorFailureDetail(
+                            TorFailureStage.BROADCAST_WAIT,
+                            "no STATUS broadcast received within ${SILENCE_WINDOW_MS / 1000}s of start",
+                        ),
+                    ),
+                )
+            }
+        }, SILENCE_WINDOW_MS)
     }
 
     fun stop() {
@@ -145,8 +202,12 @@ class TorManager(private val appContext: Context) {
     fun currentSocksPort(): Int {
         val fromService = runCatching { service?.getSocksPort() ?: -1 }.getOrDefault(-1)
         if (fromService > 0) return fromService
-        val staticPort = TorService.socksPort
-        return if (staticPort > 0) staticPort else _state.value.socksPort
+        // 1.1.1 / tor-android 0.4.9.14: the library's static
+        // socksPort field went PRIVATE (it was readable in
+        // 0.4.7.14) — the binder's getSocksPort() above is the
+        // supported read; the state port (set by our own probe)
+        // is the fallback.
+        return _state.value.socksPort
     }
 
     /** Corroboration from the control connection, when available:
@@ -154,6 +215,23 @@ class TorManager(private val appContext: Context) {
      *  never rests on this string alone. */
     fun bootstrapInfo(): String? =
         runCatching { service?.getInfo("status/bootstrap-phase") }.getOrNull()
+
+    /** 1.1.1 (Tor connections view): a GETINFO query against the
+     *  bound TorService's own control connection — the same
+     *  channel the library itself uses. Null when not bound, not
+     *  connected, or the daemon does not answer. BLOCKING: call
+     *  from an IO thread only. Callers serialize access (the
+     *  control connection is not thread-safe). */
+    fun controlGetInfo(key: String): String? =
+        runCatching { service?.getInfo(key) }.getOrNull()
+
+    companion object {
+        /** How long start() waits for the FIRST status broadcast
+         *  before declaring broadcast silence. Generous vs the
+         *  library's own 10s control-socket window: a healthy
+         *  service broadcasts STARTING effectively immediately. */
+        private const val SILENCE_WINDOW_MS = 25_000L
+    }
 
     private fun maybeProbe() {
         val port = currentSocksPort()

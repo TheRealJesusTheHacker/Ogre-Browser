@@ -77,6 +77,14 @@ class MediaPlaybackController(
         // Focus belongs to the audible session: forward to the
         // primary. On permanent loss our request is gone too.
         MediaLogic.primaryTabId(states.values)?.let { host.focusChange(it, gecko) }
+        // 1.1.1 diagnostics: every system focus change is a
+        // state-machine transition with a reason — recorded so a
+        // lock-time loss (if that is what happens on device) is
+        // visible in Settings instead of guessed at.
+        PlaybackDiagnostics.record(
+            if (serviceRunning) PlaybackServiceState.RUNNING else PlaybackServiceState.STOPPED,
+            "audio focus change: $change (forwarded to engine as $gecko)",
+        )
         if (change == AudioManager.AUDIOFOCUS_LOSS) {
             focusHeld = false
             focusRequest = null
@@ -215,12 +223,28 @@ class MediaPlaybackController(
         // so, the next state change while foregrounded retries —
         // and media activation in practice happens while the
         // owner is looking at the page that started playing.
-        runCatching {
+        // 1.1.1: a refusal is no longer silent — it is recorded
+        // in PlaybackDiagnostics with the exception, because a
+        // refused start leaves the process unprotected and the
+        // lock-screen freezer then stops playback: precisely the
+        // owner's 1.1.0 symptom, previously undiagnosable.
+        PlaybackDiagnostics.record(
+            PlaybackServiceState.STARTING, "start requested (media active)",
+        )
+        val result = runCatching {
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, MediaPlaybackService::class.java),
             )
+        }
+        if (result.isSuccess) {
             serviceRunning = true
+        } else {
+            val e = result.exceptionOrNull()
+            PlaybackDiagnostics.record(
+                PlaybackServiceState.STOPPED,
+                "start refused: ${e?.javaClass?.simpleName}: ${e?.message}",
+            )
         }
     }
 
@@ -230,6 +254,9 @@ class MediaPlaybackController(
             context.stopService(Intent(context, MediaPlaybackService::class.java))
         }
         serviceRunning = false
+        PlaybackDiagnostics.record(
+            PlaybackServiceState.STOPPED, "stopped: no active media or setting off",
+        )
     }
 
     private fun requestFocus() {

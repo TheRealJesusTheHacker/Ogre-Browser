@@ -402,6 +402,16 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun torSocksPort(): Int = torManager.currentSocksPort()
 
+    /** 1.1.1 (WS3): one Tor connections snapshot from the local
+     *  control connection. Blocking control reads run on IO;
+     *  the result is live state for the connections screen only
+     *  — it is never stored anywhere. */
+    suspend fun fetchTorConnections():
+        net.sentinelsafeguard.browserapp.tor.ConnectionsSnapshot =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            net.sentinelsafeguard.browserapp.tor.TorConnectionFetcher.fetch(torManager)
+        }
+
     // -- auth / fullscreen ----------------------------------------------
 
     fun answerAuth(username: String?, password: String?) {

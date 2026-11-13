@@ -70,6 +70,7 @@ fun ListScreens(
     screen: SubScreen,
     onBack: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onTorConnections: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(
@@ -86,6 +87,7 @@ fun ListScreens(
                         SubScreen.HISTORY -> R.string.history_title
                         SubScreen.DOWNLOADS -> R.string.downloads_title
                         SubScreen.SETTINGS -> R.string.settings_title
+                        SubScreen.TOR_CONNECTIONS -> R.string.tor_connections_title
                         SubScreen.NONE -> R.string.app_name
                     },
                 ),
@@ -97,7 +99,8 @@ fun ListScreens(
             SubScreen.BOOKMARKS -> BookmarksList(vm, onOpenUrl)
             SubScreen.HISTORY -> HistoryList(vm, onOpenUrl)
             SubScreen.DOWNLOADS -> DownloadsList()
-            SubScreen.SETTINGS -> SettingsList(vm)
+            SubScreen.SETTINGS -> SettingsList(vm, onTorConnections)
+            SubScreen.TOR_CONNECTIONS -> TorConnectionsScreen(vm)
             SubScreen.NONE -> Unit
         }
     }
@@ -254,7 +257,10 @@ private fun DownloadsList() {
 }
 
 @Composable
-private fun SettingsList(vm: BrowserViewModel) {
+private fun SettingsList(vm: BrowserViewModel, onTorConnections: () -> Unit = {}) {
+    val torState by vm.torStateFlow.collectAsState()
+    val playbackDiag by
+        net.sentinelsafeguard.browserapp.media.PlaybackDiagnostics.snapshot.collectAsState()
     var searchEngine by remember { mutableStateOf(vm.settingsStore.searchEngine) }
     var clearOnExit by remember { mutableStateOf(vm.settingsStore.clearOnExit) }
     var backgroundPlayback by remember { mutableStateOf(vm.settingsStore.backgroundPlayback) }
@@ -276,6 +282,18 @@ private fun SettingsList(vm: BrowserViewModel) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = SentinelMuted,
             )
+            // 1.1.1: Settings > Tor carries the failure stage +
+            // captured error when Tor is FAILED, and the entry
+            // to the connections view.
+            if (torState.status == net.sentinelsafeguard.browserapp.tor.TorStatus.FAILED) {
+                torState.failure?.let { detail ->
+                    Spacer(Modifier.height(8.dp))
+                    TorFailureLine(detail)
+                }
+            }
+            TextButton(onClick = onTorConnections) {
+                Text(stringResource(R.string.tor_connections_title))
+            }
             Spacer(Modifier.height(18.dp))
             SectionLabel(stringResource(R.string.settings_search_section))
             Text(
@@ -308,6 +326,36 @@ private fun SettingsList(vm: BrowserViewModel) {
             Text(
                 stringResource(R.string.settings_background_playback_body),
                 style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+            )
+            // 1.1.1 (WS4): the playback diagnostics line — the
+            // media service's live state + its last transition
+            // with its reason, captured at runtime (in-memory
+            // only; the copy says so).
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(
+                    when (playbackDiag.serviceState) {
+                        net.sentinelsafeguard.browserapp.media.PlaybackServiceState.RUNNING ->
+                            R.string.playback_diag_running
+                        net.sentinelsafeguard.browserapp.media.PlaybackServiceState.STARTING ->
+                            R.string.playback_diag_starting
+                        net.sentinelsafeguard.browserapp.media.PlaybackServiceState.STOPPED ->
+                            R.string.playback_diag_stopped
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (playbackDiag.lastTransition.isNotBlank()) {
+                Text(
+                    stringResource(R.string.playback_diag_last, playbackDiag.lastTransition),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                )
+            }
+            Text(
+                stringResource(R.string.playback_diag_note),
+                style = MaterialTheme.typography.bodySmall,
                 color = SentinelMuted,
             )
             Spacer(Modifier.height(18.dp))

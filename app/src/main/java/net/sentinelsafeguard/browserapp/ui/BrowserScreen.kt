@@ -130,7 +130,7 @@ import org.mozilla.geckoview.GeckoView
 // defect, and this file is where that rule is kept.
 // ---------------------------------------------------------------------------
 
-enum class SubScreen { NONE, BOOKMARKS, HISTORY, DOWNLOADS, SETTINGS }
+enum class SubScreen { NONE, BOOKMARKS, HISTORY, DOWNLOADS, SETTINGS, TOR_CONNECTIONS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -152,7 +152,15 @@ fun BrowserScreen(vm: BrowserViewModel) {
 
     val torLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { vm.importTorSync() }
+    ) { result ->
+        vm.importTorSync()
+        // 1.1.1 (WS3): leaving the Tor space via "Tor
+        // connections" opens the connections view here, where
+        // the control connection lives.
+        if (result.data?.getBooleanExtra(TorActivity.EXTRA_OPEN_CONNECTIONS, false) == true) {
+            subScreen = SubScreen.TOR_CONNECTIONS
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -239,7 +247,13 @@ fun BrowserScreen(vm: BrowserViewModel) {
             (selected?.canGoBack == true),
     ) { vm.goBack() }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // 1.1.1 insets (WS2): the root consumes systemBars +
+    // displayCutout — status bar top, navigation bar bottom —
+    // so no chrome, control, or content sits under either bar.
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .sentinelInsets(),
+    ) {
         if (subScreen == SubScreen.NONE) {
           if (state.fullScreenTabId == null) {
             ChromeBar(
@@ -284,10 +298,21 @@ fun BrowserScreen(vm: BrowserViewModel) {
                         Text(stringResource(R.string.tor_space_title), style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(8.dp))
                         Text(stringResource(R.string.tor_honest_note), color = SentinelMuted, style = MaterialTheme.typography.bodyMedium)
+                        // 1.1.1: on failure, this placeholder
+                        // shows the stage + captured error too.
+                        if (torState.status == TorStatus.FAILED) {
+                            torState.failure?.let { detail ->
+                                Spacer(Modifier.height(8.dp))
+                                TorFailureLine(detail)
+                            }
+                        }
                         Spacer(Modifier.height(16.dp))
                         TextButton(onClick = {
                             if (torState.isReady) openTorSpace(selected.id) else requestNewTorTab()
                         }) { Text(stringResource(R.string.tor_space_title)) }
+                        TextButton(onClick = { subScreen = SubScreen.TOR_CONNECTIONS }) {
+                            Text(stringResource(R.string.tor_connections_title))
+                        }
                     }
                 } else if (selected == null || selected.url.isBlank()) {
                     HomeSurface(
@@ -317,6 +342,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 vm = vm,
                 screen = subScreen,
                 onBack = { subScreen = SubScreen.NONE },
+                onTorConnections = { subScreen = SubScreen.TOR_CONNECTIONS },
                 onOpenUrl = { url ->
                     subScreen = SubScreen.NONE
                     val tab = state.selected
@@ -337,6 +363,11 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 state = state,
                 reduced = reduced,
                 torStatus = torState.status,
+                torFailure = torState.failure,
+                onTorConnections = {
+                    trayOpen = false
+                    subScreen = SubScreen.TOR_CONNECTIONS
+                },
                 onPick = { id ->
                     val tab = state.tabs.firstOrNull { it.id == id }
                     trayOpen = false
@@ -829,13 +860,15 @@ private fun TabTray(
     state: BrowserUiState,
     reduced: Boolean,
     torStatus: TorStatus = TorStatus.OFF,
+    torFailure: net.sentinelsafeguard.browserapp.tor.TorFailureDetail? = null,
+    onTorConnections: () -> Unit = {},
     onPick: (String) -> Unit,
     onNewTorTab: () -> Unit = {},
     onStopTor: () -> Unit = {},
     onDone: () -> Unit,
 ) {
     val entrance = rememberListEntrance(active = true, reduced = reduced)
-    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(16.dp).sentinelSheetInsets()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.tabs), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.weight(1f))
@@ -890,6 +923,11 @@ private fun TabTray(
                         }
                     }
                 }
+                // 1.1.1: the failure stage + captured error,
+                // under the Tor section header.
+                if (torStatus == TorStatus.FAILED && torFailure != null) {
+                    TorFailureLine(torFailure, Modifier.padding(top = 4.dp))
+                }
                 Row(Modifier.fillMaxWidth()) {
                     TextButton(onClick = onNewTorTab) {
                         Icon(Icons.Filled.VpnKey, null)
@@ -901,6 +939,9 @@ private fun TabTray(
                                 stringResource(R.string.tor_new_tab)
                             },
                         )
+                    }
+                    TextButton(onClick = onTorConnections) {
+                        Text(stringResource(R.string.tor_connections_title))
                     }
                 }
             }
@@ -1014,7 +1055,7 @@ private fun ShieldsPanel(vm: BrowserViewModel, tab: TabState) {
     val ublock by vm.ublockState.collectAsState()
     val total = vm.tabShieldsTotal(tab.id)
     val scheme = UrlLogic.classify(tab.url)
-    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+    Column(Modifier.fillMaxWidth().padding(20.dp).sentinelSheetInsets()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Shield, null, tint = SentinelGreen)
             Spacer(Modifier.width(8.dp))

@@ -124,8 +124,8 @@ android {
         // a disclosed built-in compatibility rule gives
         // music.youtube.com the desktop site by default (the
         // evidence is in PROGRAM-RECORD.md).
-        versionCode = 4
-        versionName = "1.1.0"
+        versionCode = 5
+        versionName = "1.1.1"
 
         // GeckoView ships every ABI in one AAR; the owner's device
         // class is arm64-v8a, so the APK carries only that ABI's
@@ -283,13 +283,22 @@ dependencies {
     // PROGRAM-RECORD.md: edb6b8ec37c329c070a4827d4910d2022a332a334a9421f6a87e3903eb5a8a12
     implementation("org.mozilla.geckoview:geckoview:160.0.20261104181552")
 
-    // TOR TRANSPORT (1.0.0). Guardian Project tor-android
-    // 0.4.7.14 (BSD-3-Clause family; AAR sha256
-    // 40de20a868190f121b955a764088aab9df1c0a17a9cab722f8fedbfac850b9c9,
-    // pinned in verification metadata). Its POM declares NO
-    // dependencies, but its bytecode hard-references two
-    // libraries — both declared explicitly here, or TorService
-    // fails at runtime:
+    // TOR TRANSPORT (1.0.0; daemon upgraded 1.1.1). Guardian
+    // Project tor-android 0.4.9.14 (BSD-3-Clause family; AAR
+    // sha256
+    // 28ff2bb6d4d42eabe57183dedd7a97fce77e8ce4b6f5af6fa03993b3ca054edd,
+    // pinned in verification metadata). The 1.1.1 upgrade
+    // evidence (PROGRAM-RECORD ladder rung (e)): 0.4.7.14's
+    // arm64 libtor.so has 4 KB LOAD alignment — unloadable on
+    // a 16 KB-page device, a total silent Tor failure — while
+    // 0.4.9.14's is 16 KB-aligned (0x4000) on every segment,
+    // with an IDENTICAL TorService API surface (actions,
+    // extras, getSocksPort/getInfo/getTorControlConnection —
+    // javap-diffed) and the same jtorctl 0.4.5.7. Its POM
+    // declares jtorctl + localbroadcastmanager; both are ALSO
+    // declared explicitly here, because TorService's bytecode
+    // hard-references them — explicit beats transitive for the
+    // two classes whose absence kills the status channel:
     // - info.guardianproject:jtorctl:0.4.5.7 — the
     //   net.freehaven.tor.control.* control-connection classes
     //   TorService constructs and calls (javap-verified method
@@ -300,7 +309,7 @@ dependencies {
     //   1.1.0 — TorService.broadcastStatus calls
     //   LocalBroadcastManager BEFORE its context broadcast; the
     //   class must exist or no status broadcast ever lands.
-    implementation("info.guardianproject:tor-android:0.4.7.14")
+    implementation("info.guardianproject:tor-android:0.4.9.14")
     implementation("info.guardianproject:jtorctl:0.4.5.7")
     implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")
 

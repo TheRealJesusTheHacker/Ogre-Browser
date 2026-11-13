@@ -48,6 +48,17 @@ class MediaPlaybackService : Service() {
     private var artworkKey: String? = null
     private var foreground = false
 
+    /** 1.1.1 (WS4): the partial wake lock the service holds
+     *  while it is foreground with active media. Rung evidence:
+     *  the WAKE_LOCK permission rides into the merged manifest
+     *  from the GeckoView AAR, but NOTHING in 1.0.x's own media
+     *  path ever held a lock — the foreground service alone does
+     *  not stop an aggressive OEM power manager from suspending
+     *  the CPU (and with it, audio processing) at screen-off.
+     *  Non-reference-counted, timeout-bounded, released the
+     *  moment playback ends everywhere or the service dies. */
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
     private val hubListener: (NowPlaying?) -> Unit = { np -> onNowPlaying(np) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -95,11 +106,41 @@ class MediaPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        releaseWakeLock("service destroyed")
         MediaPlaybackHub.removeListener(hubListener)
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
+        PlaybackDiagnostics.record(
+            PlaybackServiceState.STOPPED, "service destroyed",
+        )
         super.onDestroy()
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val pm = getSystemService(android.os.PowerManager::class.java) ?: return
+        val lock = pm.newWakeLock(
+            android.os.PowerManager.PARTIAL_WAKE_LOCK,
+            "sentinelbrowser:media-playback",
+        )
+        lock.setReferenceCounted(false)
+        runCatching { lock.acquire(WAKE_LOCK_TIMEOUT_MS) }
+        if (lock.isHeld) {
+            wakeLock = lock
+            PlaybackDiagnostics.record(
+                PlaybackServiceState.RUNNING, "wake lock acquired (playback foreground)",
+            )
+        }
+    }
+
+    private fun releaseWakeLock(reason: String) {
+        val lock = wakeLock ?: return
+        wakeLock = null
+        if (lock.isHeld) runCatching { lock.release() }
+        PlaybackDiagnostics.record(
+            PlaybackServiceState.STOPPED, "wake lock released: $reason",
+        )
     }
 
     // -- hub intake ---------------------------------------------------
@@ -118,6 +159,7 @@ class MediaPlaybackService : Service() {
             artwork = null
             artworkKey = null
             mediaSession?.isActive = false
+            releaseWakeLock("no active media")
             if (foreground) {
                 @Suppress("DEPRECATION")
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -208,16 +250,40 @@ class MediaPlaybackService : Service() {
 
     private fun promote(np: NowPlaying) {
         val notification = buildNotification(np)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+        // 1.1.1: startForeground is no longer uncaught. On
+        // Android 14/15 a type/start refusal throws — in 1.0.x
+        // that exception propagated out of a hub callback into
+        // the engine's delegate call, and nothing recorded it.
+        // Now: captured into PlaybackDiagnostics with the
+        // exception, and the service stops itself rather than
+        // lingering as a started-but-not-foreground service the
+        // platform will kill on its own schedule.
+        val result = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        }
+        if (result.isFailure) {
+            val e = result.exceptionOrNull()
+            PlaybackDiagnostics.record(
+                PlaybackServiceState.STOPPED,
+                "startForeground refused: ${e?.javaClass?.simpleName}: ${e?.message}",
             )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            stopSelf()
+            return
         }
         foreground = true
+        acquireWakeLock()
+        PlaybackDiagnostics.record(
+            PlaybackServiceState.RUNNING,
+            if (np.playing) "service foreground (playing)" else "service foreground (paused, controls live)",
+        )
     }
 
     private fun buildNotification(np: NowPlaying): Notification {
@@ -297,6 +363,13 @@ class MediaPlaybackService : Service() {
         private const val CHANNEL_ID = "sentinel_media"
         private const val NOTIFICATION_ID = 4202
         private const val ARTWORK_SIZE_PX = 512
+
+        /** Hard cap on one wake-lock hold (4h — a long album /
+         *  podcast session); promote() re-acquires on structural
+         *  change, and release is immediate when media ends. The
+         *  cap exists so a wedged service can never hold the CPU
+         *  awake indefinitely. */
+        private const val WAKE_LOCK_TIMEOUT_MS = 4 * 60 * 60 * 1000L
 
         const val ACTION_PLAY = "net.sentinelsafeguard.browserapp.media.PLAY"
         const val ACTION_PAUSE = "net.sentinelsafeguard.browserapp.media.PAUSE"
