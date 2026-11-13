@@ -105,8 +105,14 @@ android {
         // metadata reported honestly in the shields panel. Shields
         // counts come only from the engine's content-blocking
         // callbacks.
-        versionCode = 2
-        versionName = "1.0.0"
+        // 1.0.1 (2026-11-13, owner visual report on 1.0.0): the
+        // top chrome rebuilt — the omnibox is a full-width pill
+        // with the security indicator inside its leading edge
+        // (ui/Omnibox.kt + ui/ChromeLogic.kt carry the root-cause
+        // record), and the home surface gained its search field
+        // and quick actions. No engine/privacy/Tor changes.
+        versionCode = 3
+        versionName = "1.0.1"
 
         // GeckoView ships every ABI in one AAR; the owner's device
         // class is arm64-v8a, so the APK carries only that ABI's

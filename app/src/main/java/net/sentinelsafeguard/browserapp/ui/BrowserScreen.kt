@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.History
@@ -49,13 +49,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Warning
@@ -88,13 +85,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -115,6 +115,7 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelDanger
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelText
 import org.mozilla.geckoview.GeckoView
 
 // ---------------------------------------------------------------------------
@@ -223,6 +224,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 tab = selected,
                 tabCount = state.tabs.size,
                 shieldsTotal = state.selectedShields,
+                reduced = reduced,
                 onTabs = { trayOpen = true },
                 onShields = { shieldsOpen = true },
                 onSubScreen = { subScreen = it },
@@ -231,14 +233,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 onNewTorTab = { requestNewTorTab() },
             )
           }
-            if (selected?.loading == true && state.fullScreenTabId == null) {
-                LinearProgressIndicator(
-                    progress = { (selected.progress.coerceIn(0, 100)) / 100f },
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = SentinelGreen,
-                    trackColor = SentinelContainer,
-                )
-            }
+            // Load progress is integrated into the ChromeBar (1.0.1).
             val error = selected?.let { state.errorByTab[it.id] }
             if (error != null) {
                 Row(
@@ -272,7 +267,15 @@ fun BrowserScreen(vm: BrowserViewModel) {
                         }) { Text(stringResource(R.string.tor_space_title)) }
                     }
                 } else if (selected == null || selected.url.isBlank()) {
-                    HomeSurface(privateTab = selected?.kind?.let { PrivacyRules.isEphemeral(it) } == true)
+                    HomeSurface(
+                        tabKind = selected?.kind ?: TabKind.NORMAL,
+                        reduced = reduced,
+                        onSubmitAddress = { vm.submitAddress(it) },
+                        onNewPrivateTab = { vm.newTab(TabKind.PRIVATE) },
+                        onNewTorTab = { requestNewTorTab() },
+                        onBookmarks = { subScreen = SubScreen.BOOKMARKS },
+                        onHistory = { subScreen = SubScreen.HISTORY },
+                    )
                 } else {
                     EngineSurface(vm = vm, tabId = selected.id)
                 }
@@ -397,6 +400,7 @@ private fun ChromeBar(
     tab: TabState?,
     tabCount: Int,
     shieldsTotal: Int,
+    reduced: Boolean,
     onTabs: () -> Unit,
     onShields: () -> Unit,
     onSubScreen: (SubScreen) -> Unit,
@@ -411,63 +415,53 @@ private fun ChromeBar(
     LaunchedEffect(tab?.url, editing) {
         if (!editing) addressText = tab?.url ?: ""
     }
-    val scheme = UrlLogic.classify(tab?.url ?: "")
-    val displayText = if (editing) addressText else addressText.removePrefix("https://")
+    // 1.0.1 chrome: ONE row — back, the weight-filled omnibox
+    // pill, shields, tabs, overflow. Forward rides the overflow
+    // menu (its handler is unchanged). The 1.0.0 row spent 288dp
+    // on six fixed buttons and starved the field; see
+    // ChromeLogic.kt for the root-cause record.
+    val indicator = ChromeLogic.indicatorFor(tab?.kind ?: TabKind.NORMAL, tab?.url ?: "")
 
     Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.goBack() }, enabled = tab?.canGoBack == true) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
             }
-            IconButton(onClick = { vm.goForward() }, enabled = tab?.canGoForward == true) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.forward))
-            }
-            // Security indicator — opens Shields; the icon is the
-            // classify() truth table, never decoration.
-            IconButton(onClick = onShields, modifier = Modifier.size(48.dp)) {
-                when (scheme) {
-                    SchemeClass.SECURE -> Icon(Icons.Filled.Lock, stringResource(R.string.security_secure), tint = SentinelGreen)
-                    SchemeClass.INSECURE -> Icon(Icons.Filled.Warning, stringResource(R.string.security_insecure), tint = SentinelAmber)
-                    SchemeClass.LOCAL -> Icon(Icons.Filled.DesktopWindows, stringResource(R.string.security_local), tint = SentinelMuted)
-                    SchemeClass.INTERNAL -> Icon(Icons.Filled.Shield, stringResource(R.string.security_internal), tint = SentinelGreen)
-                    SchemeClass.NONE -> Icon(Icons.Filled.Search, stringResource(R.string.security_unknown), tint = SentinelMuted)
-                }
-            }
-            OutlinedTextField(
-                value = displayText,
-                onValueChange = {
+            SentinelOmnibox(
+                text = if (editing) addressText else addressText.removePrefix("https://"),
+                onTextChange = {
                     editing = true
                     addressText = it
                 },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.address_hint)) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
+                onSubmit = {
                     vm.submitAddress(addressText)
                     editing = false
-                }),
-                trailingIcon = {
-                    if (tab?.loading == true) {
-                        IconButton(onClick = { vm.reloadOrStop() }) {
-                            Icon(Icons.Filled.Stop, stringResource(R.string.stop))
-                        }
-                    } else if (tab?.hasPage == true) {
-                        IconButton(onClick = { vm.reloadOrStop() }) {
-                            Icon(Icons.Filled.Refresh, stringResource(R.string.reload))
-                        }
-                    }
                 },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = SentinelSurfaceVariant,
-                    unfocusedContainerColor = SentinelSurfaceVariant,
-                    focusedBorderColor = SentinelGreen,
-                    unfocusedBorderColor = SentinelContainer,
+                indicator = indicator,
+                indicatorContentDescription = stringResource(
+                    when (indicator) {
+                        OmniboxIndicator.TOR -> R.string.tor_indicator
+                        OmniboxIndicator.SECURE -> R.string.security_secure
+                        OmniboxIndicator.INSECURE -> R.string.security_insecure
+                        OmniboxIndicator.LOCAL -> R.string.security_local
+                        OmniboxIndicator.INTERNAL -> R.string.security_internal
+                        OmniboxIndicator.PRIVATE -> R.string.tray_private_section
+                        OmniboxIndicator.SEARCH -> R.string.security_unknown
+                    },
                 ),
-                shape = RoundedCornerShape(12.dp),
+                onIndicatorClick = onShields,
+                trailing = ChromeLogic.trailingFor(
+                    loading = tab?.loading == true,
+                    hasPage = tab?.hasPage == true,
+                    alwaysShow = false,
+                ),
+                onTrailingClick = { vm.reloadOrStop() },
+                hint = stringResource(R.string.address_hint),
+                reduced = reduced,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
             )
             IconButton(onClick = onShields) {
                 BadgedBox(badge = {
@@ -477,11 +471,7 @@ private fun ChromeBar(
                 }
             }
             IconButton(onClick = onTabs) {
-                BadgedBox(badge = {
-                    Badge(containerColor = SentinelContainer) { Text(tabCount.toString()) }
-                }) {
-                    Icon(Icons.Filled.Add, stringResource(R.string.tabs))
-                }
+                TabsCountBox(count = tabCount)
             }
             Box {
                 IconButton(onClick = { menuOpen = true }) {
@@ -510,6 +500,15 @@ private fun ChromeBar(
                         onClick = {
                             menuOpen = false
                             onNewTorTab()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.forward)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null) },
+                        enabled = tab?.canGoForward == true,
+                        onClick = {
+                            menuOpen = false
+                            vm.goForward()
                         },
                     )
                     HorizontalDivider()
@@ -615,6 +614,16 @@ private fun ChromeBar(
                 }
             }
         }
+        // Load progress rides the bar's bottom edge — part of
+        // the chrome, not a stripe floating under it.
+        if (tab?.loading == true) {
+            LinearProgressIndicator(
+                progress = { (tab.progress.coerceIn(0, 100)) / 100f },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = SentinelGreen,
+                trackColor = Color.Transparent,
+            )
+        }
     }
 }
 
@@ -648,25 +657,44 @@ private fun openInOtherApp(context: Context, tab: TabState) {
 }
 
 @Composable
-private fun HomeSurface(privateTab: Boolean) {
+private fun HomeSurface(
+    tabKind: TabKind,
+    reduced: Boolean,
+    onSubmitAddress: (String) -> Unit,
+    onNewPrivateTab: () -> Unit,
+    onNewTorTab: () -> Unit,
+    onBookmarks: () -> Unit,
+    onHistory: () -> Unit,
+) {
+    var homeText by remember { mutableStateOf("") }
+    val privateTab = PrivacyRules.isEphemeral(tabKind)
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
+        Spacer(Modifier.weight(0.55f))
         Image(
             painter = painterResource(R.drawable.sentinel_logo),
             contentDescription = null,
-            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(20.dp)),
+            modifier = Modifier.size(112.dp).clip(RoundedCornerShape(20.dp)),
             contentScale = ContentScale.Crop,
         )
         Spacer(Modifier.height(20.dp))
-        Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium)
+        // The title's color is PINNED to the on-background token
+        // (ChromeLogic.HomeTitleColor): 1.0.0 shipped this Text
+        // with no color at all and it rendered black on the
+        // near-black page — nearly invisible on the owner's phone.
+        Text(
+            stringResource(R.string.home_title),
+            style = MaterialTheme.typography.headlineMedium,
+            color = ChromeLogic.HomeTitleColor,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.home_tagline),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
+            textAlign = TextAlign.Center,
         )
         if (privateTab) {
             Spacer(Modifier.height(16.dp))
@@ -680,6 +708,95 @@ private fun HomeSurface(privateTab: Boolean) {
                 Text(stringResource(R.string.private_tab_note), style = MaterialTheme.typography.bodySmall)
             }
         }
+        Spacer(Modifier.height(30.dp))
+        SentinelOmnibox(
+            text = homeText,
+            onTextChange = { homeText = it },
+            onSubmit = {
+                val value = homeText
+                if (value.isNotBlank()) {
+                    homeText = ""
+                    onSubmitAddress(value)
+                }
+            },
+            indicator = ChromeLogic.indicatorFor(tabKind, ""),
+            indicatorContentDescription = null,
+            onIndicatorClick = null,
+            trailing = OmniboxTrailing.NONE,
+            onTrailingClick = {},
+            hint = stringResource(R.string.address_hint),
+            reduced = reduced,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(22.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HomeQuickAction(
+                icon = Icons.Filled.VisibilityOff,
+                label = stringResource(R.string.menu_new_private_tab),
+                reduced = reduced,
+                onClick = onNewPrivateTab,
+                modifier = Modifier.weight(1f),
+            )
+            HomeQuickAction(
+                icon = Icons.Filled.VpnKey,
+                label = stringResource(R.string.menu_new_tor_tab),
+                reduced = reduced,
+                onClick = onNewTorTab,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HomeQuickAction(
+                icon = Icons.Filled.Star,
+                label = stringResource(R.string.menu_bookmarks),
+                reduced = reduced,
+                onClick = onBookmarks,
+                modifier = Modifier.weight(1f),
+            )
+            HomeQuickAction(
+                icon = Icons.Filled.History,
+                label = stringResource(R.string.menu_history),
+                reduced = reduced,
+                onClick = onHistory,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun HomeQuickAction(
+    icon: ImageVector,
+    label: String,
+    reduced: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // The family press language (Motion.kt M-01): the tile sinks
+    // under the finger; reduced motion keeps the state change
+    // and drops the travel.
+    val press = rememberPressable(reduced)
+    Row(
+        modifier.height(56.dp)
+            .scale(press.scale)
+            .clip(RoundedCornerShape(16.dp))
+            .background(SentinelSurfaceVariant)
+            .border(1.dp, SentinelContainer, RoundedCornerShape(16.dp))
+            .clickable(interactionSource = press.interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = SentinelGreen, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

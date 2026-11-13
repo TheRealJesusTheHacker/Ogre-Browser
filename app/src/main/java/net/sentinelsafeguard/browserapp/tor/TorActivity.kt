@@ -36,12 +36,13 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -81,6 +82,10 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
+import net.sentinelsafeguard.browserapp.ui.ChromeLogic
+import net.sentinelsafeguard.browserapp.ui.OmniboxIndicator
+import net.sentinelsafeguard.browserapp.ui.SentinelOmnibox
+import net.sentinelsafeguard.browserapp.ui.rememberReducedMotion
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme
 import org.mozilla.geckoview.GeckoView
 import org.torproject.jni.TorService
@@ -437,6 +442,7 @@ class TorActivity : ComponentActivity() {
 
     @Composable
     private fun TorSpace() {
+        val reduced = rememberReducedMotion()
         val tabs = tabsState.value
         val selected = tabs.firstOrNull { it.id == selectedState.value }
         val status = statusState.value
@@ -525,6 +531,7 @@ class TorActivity : ComponentActivity() {
                     TorAddressBar(
                         tab = selected,
                         shieldsTotal = shields.totalFor(selected.id),
+                        reduced = reduced,
                         onShields = { shieldsOpen = true },
                         onSubmit = { submit(it) },
                         onBack = { host?.peekSession(selected.id)?.goBack() },
@@ -663,6 +670,7 @@ class TorActivity : ComponentActivity() {
     private fun TorAddressBar(
         tab: TabState,
         shieldsTotal: Int,
+        reduced: Boolean,
         onShields: () -> Unit,
         onSubmit: (String) -> Unit,
         onBack: () -> Unit,
@@ -674,8 +682,13 @@ class TorActivity : ComponentActivity() {
         LaunchedEffect(tab.url, editing) { if (!editing) addressText = tab.url }
         val isHttp = UrlLogic.classify(tab.url) == net.sentinelsafeguard.browserapp.tabs.SchemeClass.INSECURE
         Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+            // 1.0.1 chrome: the same SentinelOmnibox pill as the
+            // main bar. The 1.0.0 Tor bar repeated the starved-
+            // field shape (back + forward + a TOR chip + field +
+            // shield); the TOR state now lives INSIDE the pill's
+            // leading edge, where it also stays the shields entry.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack, enabled = tab.canGoBack) {
@@ -684,48 +697,31 @@ class TorActivity : ComponentActivity() {
                 IconButton(onClick = onForward, enabled = tab.canGoForward) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.forward))
                 }
-                // Dedicated Tor indicator — never the plain lock alone.
-                Box(
-                    Modifier.clip(RoundedCornerShape(50)).background(SentinelContainer)
-                        .clickable { onShields() }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.tor_indicator),
-                        color = SentinelGreen,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                OutlinedTextField(
-                    value = if (editing) addressText else addressText.removePrefix("https://"),
-                    onValueChange = { editing = true; addressText = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.address_hint)) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { onSubmit(addressText); editing = false }),
-                    trailingIcon = {
-                        IconButton(onClick = onReloadOrStop) {
-                            Icon(
-                                if (tab.loading) Icons.Filled.Stop else Icons.Filled.Refresh,
-                                stringResource(if (tab.loading) R.string.stop else R.string.reload),
-                            )
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SentinelSurfaceVariant,
-                        unfocusedContainerColor = SentinelSurfaceVariant,
-                        focusedBorderColor = SentinelGreen,
-                        unfocusedBorderColor = SentinelContainer,
+                SentinelOmnibox(
+                    text = if (editing) addressText else addressText.removePrefix("https://"),
+                    onTextChange = { editing = true; addressText = it },
+                    onSubmit = { onSubmit(addressText); editing = false },
+                    indicator = OmniboxIndicator.TOR,
+                    indicatorContentDescription = stringResource(R.string.tor_indicator),
+                    onIndicatorClick = onShields,
+                    trailing = ChromeLogic.trailingFor(
+                        loading = tab.loading,
+                        hasPage = true,
+                        alwaysShow = true,
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    onTrailingClick = onReloadOrStop,
+                    hint = stringResource(R.string.address_hint),
+                    reduced = reduced,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                 )
                 IconButton(onClick = onShields) {
-                    Icon(Icons.Filled.Shield, stringResource(R.string.shields_title))
-                }
-                if (shieldsTotal > 0) {
-                    Text(shieldsTotal.toString(), color = SentinelGreen, style = MaterialTheme.typography.labelLarge)
+                    BadgedBox(badge = {
+                        if (shieldsTotal > 0) {
+                            Badge(containerColor = SentinelGreen) { Text(shieldsTotal.toString()) }
+                        }
+                    }) {
+                        Icon(Icons.Filled.Shield, stringResource(R.string.shields_title))
+                    }
                 }
             }
             if (isHttp) {
