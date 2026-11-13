@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sentinel Browser</string>
+
+    <!-- Address bar / chrome -->
+    <string name="address_hint">Search or enter address</string>
+    <string name="security_secure">Secure connection (HTTPS)</string>
+    <string name="security_insecure">Not secure — this page loaded over plain HTTP</string>
+    <string name="security_local">Local or internal page</string>
+    <string name="security_internal">Sentinel page</string>
+    <string name="security_unknown">Connection state not known yet</string>
+    <string name="reload">Reload</string>
+    <string name="stop">Stop loading</string>
+    <string name="back">Back</string>
+    <string name="forward">Forward</string>
+    <string name="tabs">Tabs</string>
+    <string name="menu">Menu</string>
+    <string name="home_title">Sentinel Browser</string>
+    <string name="home_tagline">Private by design. Trackers and ads blocked at the engine, not hidden after the fact.</string>
+    <string name="page_loading">Loading…</string>
+
+    <!-- Menu -->
+    <string name="menu_new_tab">New tab</string>
+    <string name="menu_new_private_tab">New private tab</string>
+    <string name="menu_bookmarks">Bookmarks</string>
+    <string name="menu_history">History</string>
+    <string name="menu_downloads">Downloads</string>
+    <string name="menu_find">Find in page</string>
+    <string name="menu_share">Share page</string>
+    <string name="menu_open_in">Open in another app</string>
+    <string name="menu_add_bookmark">Bookmark this page</string>
+    <string name="menu_remove_bookmark">Remove bookmark</string>
+    <string name="menu_clear_data">Clear browsing data</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_desktop_site">Desktop site</string>
+
+    <!-- Tab tray -->
+    <string name="tray_normal_section">Tabs</string>
+    <string name="tray_private_section">Private tabs</string>
+    <string name="tray_empty">No tabs open</string>
+    <string name="tray_close_tab">Close tab</string>
+    <string name="tray_reopen_closed">Reopen closed tab</string>
+    <string name="tray_close_all_private">Close all private tabs</string>
+    <string name="tab_private_badge">Private</string>
+    <string name="tab_untitled">New tab</string>
+
+    <!-- Shields -->
+    <string name="shields_title">Sentinel Shields</string>
+    <string name="shields_blocked_label">Trackers and ads blocked on this page</string>
+    <string name="shields_blocked_total">%1$d blocked</string>
+    <string name="shields_none_yet">Nothing blocked on this page yet</string>
+    <string name="shields_counts_note">Counts come from the browser engine\'s own blocking log for this tab — nothing is estimated.</string>
+    <string name="shields_etp_label">Enhanced Tracking Protection</string>
+    <string name="shields_etp_strict_note">Strict — set for the whole browser</string>
+    <string name="shields_tab_protection">Protection on this tab</string>
+    <string name="shields_ublock_label">uBlock Origin (ad blocking)</string>
+    <string name="shields_ublock_ready">Active</string>
+    <string name="shields_ublock_loading">Starting…</string>
+    <string name="shields_ublock_failed">Failed to start — tracking protection is still active</string>
+    <string name="shields_ublock_unknown">State not known yet</string>
+    <string name="shields_https_label">Connection</string>
+
+    <!-- Bookmarks / history -->
+    <string name="bookmarks_title">Bookmarks</string>
+    <string name="bookmarks_empty">No bookmarks yet. Open a page and choose “Bookmark this page”.</string>
+    <string name="history_title">History</string>
+    <string name="history_empty">No history yet. Pages you visit in normal tabs appear here; private tabs never write history.</string>
+    <string name="remove">Remove</string>
+    <string name="clear_history">Clear history</string>
+    <string name="clear_history_confirm">Clear all browsing history? Bookmarks are kept.</string>
+    <string name="clear">Clear</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="done">Done</string>
+
+    <!-- Downloads -->
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_empty">No downloads yet. Files you download are listed here and saved to the device Downloads folder.</string>
+    <string name="downloads_note">Downloads are fetched by Sentinel Browser itself, carrying the page\'s own session, and saved to the device Downloads folder. Downloads you start from private or Tor tabs are listed here too, with the address they came from — saving a file is a deliberate choice, so its record is kept like any other download. If a download fails, the reason shows here — a download never fails silently.</string>
+    <string name="download_started">Download started: %1$s</string>
+    <string name="download_status_running">Downloading — %1$s</string>
+    <string name="download_status_done">Saved to Downloads</string>
+    <string name="download_status_failed">Failed: %1$s</string>
+    <string name="download_bytes">%1$s of %2$s</string>
+    <string name="download_bytes_unknown_total">%1$s downloaded</string>
+
+    <!-- Find in page -->
+    <string name="find_hint">Find in page</string>
+    <string name="find_previous">Previous match</string>
+    <string name="find_next">Next match</string>
+    <string name="find_count">%1$d of %2$d</string>
+    <string name="find_none">No matches</string>
+
+    <!-- Clear data -->
+    <string name="clear_data_title">Clear browsing data</string>
+    <string name="clear_data_body">Clears the engine\'s cookies, site data, caches and auth sessions, plus this app\'s history list. Private and Tor tabs are closed, Tor tab records are removed, and Tor site data is wiped — right away if Tor space is open, otherwise the next time Tor starts, before anything loads. Bookmarks, downloaded files and the downloads list are kept.</string>
+    <string name="clear_data_done">Browsing data cleared</string>
+    <string name="clear_data_failed">The engine did not confirm the clear. Some data may remain.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_privacy_section">Privacy — always on</string>
+    <string name="settings_etp_row">Enhanced Tracking Protection: Strict</string>
+    <string name="settings_cookies_row">Third-party cookies: blocked for trackers, isolated per site for the rest</string>
+    <string name="settings_https_row">HTTPS-Only Mode: every address is upgraded to HTTPS</string>
+    <string name="settings_gpc_row">Global Privacy Control signal: sent</string>
+    <string name="settings_fpp_row">Fingerprinting protection: on</string>
+    <string name="settings_qps_row">Known tracking parameters stripped from links</string>
+    <string name="settings_telemetry_row">Telemetry: this app sends none — no analytics, no crash uploads, no usage reports</string>
+    <string name="settings_search_section">Search</string>
+    <string name="settings_search_label">Search engine for address-bar words</string>
+    <string name="search_engine_duckduckgo">DuckDuckGo</string>
+    <string name="search_engine_brave">Brave Search</string>
+    <string name="search_engine_startpage">Startpage</string>
+    <string name="search_engine_google">Google</string>
+    <string name="settings_general_section">General</string>
+    <string name="settings_clear_on_exit">Clear browsing data when the last tab closes</string>
+    <string name="settings_about_section">About</string>
+    <string name="settings_about_body">Sentinel Browser %1$s. Engine: GeckoView (Mozilla, MPL-2.0) — the same engine family as Tor Browser. Ad blocking: uBlock Origin (GPL-3.0), shipped unmodified. Made by Sentinel Safeguard.</string>
+
+    <!-- Errors / misc -->
+    <string name="error_page_title">This page could not be loaded</string>
+    <string name="error_page_body">The engine reported: %1$s</string>
+    <string name="private_tab_note">Private tab — nothing from this tab is kept: no history, no bookmarks, and its cookies and site data live apart and are wiped when the tab closes. One exception: a file you download from this tab is saved to Downloads and listed there, like any download.</string>
+    <string name="share_chooser">Share page</string>
+    <string name="open_in_chooser">Open in…</string>
+    <string name="no_other_app">No other app can open this link</string>
+    <string name="copied">Copied</string>
+    <string name="copy_address">Copy address</string>
+
+    <!-- Tor -->
+    <string name="menu_new_tor_tab">New Tor tab</string>
+    <string name="tray_tor_section">Tor tabs</string>
+    <string name="tor_status_off">Tor is off</string>
+    <string name="tor_status_connecting">Connecting to Tor…</string>
+    <string name="tor_status_connected">Tor connected</string>
+    <string name="tor_status_failed">Tor failed</string>
+    <string name="tor_status_stopping">Stopping Tor…</string>
+    <string name="tor_new_tab">New Tor tab</string>
+    <string name="tor_stop">Stop Tor</string>
+    <string name="tor_start">Start Tor</string>
+    <string name="tor_space_title">Tor space</string>
+    <string name="tor_indicator">TOR</string>
+    <string name="tor_honest_note">Tor tabs route through the Tor network. This is not the full Tor Browser fingerprint-resistance package. Normal and private tabs never use Tor.</string>
+    <string name="tor_http_note">Tor routing is on, but this page itself is not HTTPS — its content is not encrypted end to end.</string>
+    <string name="tor_home_note">This tab routes through Tor. Enter an address to begin — .onion addresses work here.</string>
+    <string name="tor_connecting_body">Tor is building a circuit. No page loads until the connection is confirmed — a Tor tab never loads without Tor.</string>
+    <string name="tor_failed_generic">Tor could not connect. No page was loaded without Tor.</string>
+    <string name="tor_failed_prefs">Tor routing could not be set up safely, so nothing was loaded.</string>
+    <string name="tor_failed_proxy_lost">The Tor connection was lost, so this Tor space was closed rather than load anything without Tor.</string>
+    <string name="tor_close_space">Close Tor space</string>
+    <string name="tor_notification_channel">Tor connection</string>
+    <string name="tor_notification_title">Sentinel Browser — Tor is on</string>
+    <string name="tor_notification_text">Tor stays connected while Tor tabs are open.</string>
+    <string name="tor_permission_rationale">Sentinel Browser needs notification permission to show the status Android requires while Tor stays connected in the background.</string>
+    <string name="tor_settings_section">Tor</string>
+    <string name="tor_settings_body">Tor tabs route through the Tor network in a separate, proxy-pinned space. This is not the full Tor Browser fingerprint-resistance package; it routes traffic through Tor but does not make this browser identical to Tor Browser. Normal and private tabs never use Tor. Tor tab addresses are kept in the tab tray so your Tor tabs are still there when you return; Tor tabs never write history or bookmarks, and their site data is wiped when the last Tor tab closes. Downloads started in Tor space are saved to the device Downloads folder and listed in Downloads with their address.</string>
+    <string name="tor_shields_note">Tor space shields. Dashboard is not available in Tor space.</string>
+
+    <!-- Auth prompt -->
+    <string name="auth_title">Sign in</string>
+    <string name="auth_body">The site %1$s asks for a username and password. What you enter goes only to that site — it is not saved.</string>
+    <string name="auth_username">Username</string>
+    <string name="auth_password">Password</string>
+    <string name="auth_sign_in">Sign in</string>
+
+    <!-- uBlock surface -->
+    <string name="shields_ublock_version">Version %1$s</string>
+    <string name="shields_ublock_lists">Filter lists ship with the bundled extension and are listed in its own assets file, included unmodified.</string>
+    <string name="shields_ublock_dashboard">Open uBlock dashboard</string>
+</resources>

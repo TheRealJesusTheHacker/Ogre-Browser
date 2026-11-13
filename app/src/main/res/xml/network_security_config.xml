@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App-stack cleartext posture: NOTHING the app's own stack does
+     may ride plaintext HTTP. This governs Android's network stack
+     (any HttpURLConnection the app itself opens); web traffic inside
+     GeckoView is governed separately and more strongly by the
+     engine's HTTPS-Only Mode, set on the runtime — see
+     engine/BrowserRuntime.kt and the PROGRAM-RECORD security
+     section for the exact combined posture. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

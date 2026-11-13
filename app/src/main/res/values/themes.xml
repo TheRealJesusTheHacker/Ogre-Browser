@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pre-Compose window dress only: a near-black window so the
+         first frame is the app's own ground, never a white flash.
+         All real styling is the Compose Emerald Depth theme. -->
+    <style name="Theme.SentinelBrowserApp" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#060806</item>
+        <item name="android:statusBarColor">#060806</item>
+        <item name="android:navigationBarColor">#060806</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

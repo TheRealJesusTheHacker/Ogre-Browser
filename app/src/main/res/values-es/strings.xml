@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sentinel Browser</string>
+
+    <!-- Address bar / chrome -->
+    <string name="address_hint">Buscar o escribir una dirección</string>
+    <string name="security_secure">Conexión segura (HTTPS)</string>
+    <string name="security_insecure">No seguro: esta página se cargó por HTTP sin cifrar</string>
+    <string name="security_local">Página local o interna</string>
+    <string name="security_internal">Página de Sentinel</string>
+    <string name="security_unknown">Estado de la conexión aún desconocido</string>
+    <string name="reload">Recargar</string>
+    <string name="stop">Detener la carga</string>
+    <string name="back">Atrás</string>
+    <string name="forward">Adelante</string>
+    <string name="tabs">Pestañas</string>
+    <string name="menu">Menú</string>
+    <string name="home_title">Sentinel Browser</string>
+    <string name="home_tagline">Privado por diseño. Rastreadores y anuncios bloqueados en el motor, no ocultos después.</string>
+    <string name="page_loading">Cargando…</string>
+
+    <!-- Menu -->
+    <string name="menu_new_tab">Nueva pestaña</string>
+    <string name="menu_new_private_tab">Nueva pestaña privada</string>
+    <string name="menu_bookmarks">Marcadores</string>
+    <string name="menu_history">Historial</string>
+    <string name="menu_downloads">Descargas</string>
+    <string name="menu_find">Buscar en la página</string>
+    <string name="menu_share">Compartir página</string>
+    <string name="menu_open_in">Abrir en otra aplicación</string>
+    <string name="menu_add_bookmark">Marcar esta página</string>
+    <string name="menu_remove_bookmark">Quitar marcador</string>
+    <string name="menu_clear_data">Borrar datos de navegación</string>
+    <string name="menu_settings">Ajustes</string>
+    <string name="menu_desktop_site">Sitio de escritorio</string>
+
+    <!-- Tab tray -->
+    <string name="tray_normal_section">Pestañas</string>
+    <string name="tray_private_section">Pestañas privadas</string>
+    <string name="tray_empty">No hay pestañas abiertas</string>
+    <string name="tray_close_tab">Cerrar pestaña</string>
+    <string name="tray_reopen_closed">Reabrir pestaña cerrada</string>
+    <string name="tray_close_all_private">Cerrar todas las privadas</string>
+    <string name="tab_private_badge">Privada</string>
+    <string name="tab_untitled">Nueva pestaña</string>
+
+    <!-- Shields -->
+    <string name="shields_title">Escudos Sentinel</string>
+    <string name="shields_blocked_label">Rastreadores y anuncios bloqueados en esta página</string>
+    <string name="shields_blocked_total">%1$d bloqueados</string>
+    <string name="shields_none_yet">Aún no se ha bloqueado nada en esta página</string>
+    <string name="shields_counts_note">Los conteos vienen del registro de bloqueo del propio motor para esta pestaña: nada se estima.</string>
+    <string name="shields_etp_label">Protección mejorada contra rastreo</string>
+    <string name="shields_etp_strict_note">Estricta: fijada para todo el navegador</string>
+    <string name="shields_tab_protection">Protección en esta pestaña</string>
+    <string name="shields_ublock_label">uBlock Origin (bloqueo de anuncios)</string>
+    <string name="shields_ublock_ready">Activo</string>
+    <string name="shields_ublock_loading">Iniciando…</string>
+    <string name="shields_ublock_failed">No pudo iniciarse: la protección contra rastreo sigue activa</string>
+    <string name="shields_ublock_unknown">Estado aún desconocido</string>
+    <string name="shields_https_label">Conexión</string>
+
+    <!-- Bookmarks / history -->
+    <string name="bookmarks_title">Marcadores</string>
+    <string name="bookmarks_empty">Aún no hay marcadores. Abre una página y elige «Marcar esta página».</string>
+    <string name="history_title">Historial</string>
+    <string name="history_empty">Aún no hay historial. Las páginas que visitas en pestañas normales aparecen aquí; las privadas nunca escriben historial.</string>
+    <string name="remove">Quitar</string>
+    <string name="clear_history">Borrar historial</string>
+    <string name="clear_history_confirm">¿Borrar todo el historial de navegación? Los marcadores se conservan.</string>
+    <string name="clear">Borrar</string>
+    <string name="cancel">Cancelar</string>
+    <string name="close">Cerrar</string>
+    <string name="done">Listo</string>
+
+    <!-- Downloads -->
+    <string name="downloads_title">Descargas</string>
+    <string name="downloads_empty">Aún no hay descargas. Los archivos que descargues se listan aquí y se guardan en la carpeta Descargas del dispositivo.</string>
+    <string name="downloads_note">Las descargas las obtiene el propio Sentinel Browser, con la sesión de la página, y se guardan en la carpeta Descargas del dispositivo. Las descargas que inicies desde pestañas privadas o Tor también aparecen aquí, con la dirección de la que vinieron: guardar un archivo es una elección deliberada, así que su registro se conserva como el de cualquier otra descarga. Si una descarga falla, el motivo se muestra aquí: una descarga nunca falla en silencio.</string>
+    <string name="download_started">Descarga iniciada: %1$s</string>
+    <string name="download_status_running">Descargando: %1$s</string>
+    <string name="download_status_done">Guardado en Descargas</string>
+    <string name="download_status_failed">Falló: %1$s</string>
+    <string name="download_bytes">%1$s de %2$s</string>
+    <string name="download_bytes_unknown_total">%1$s descargados</string>
+
+    <!-- Find in page -->
+    <string name="find_hint">Buscar en la página</string>
+    <string name="find_previous">Coincidencia anterior</string>
+    <string name="find_next">Coincidencia siguiente</string>
+    <string name="find_count">%1$d de %2$d</string>
+    <string name="find_none">Sin coincidencias</string>
+
+    <!-- Clear data -->
+    <string name="clear_data_title">Borrar datos de navegación</string>
+    <string name="clear_data_body">Borra las cookies, los datos de sitios, las cachés y las sesiones de autenticación del motor, además de la lista de historial de esta aplicación. Las pestañas privadas y Tor se cierran, los registros de pestañas Tor se eliminan y los datos de sitios Tor se borran: de inmediato si el espacio Tor está abierto, o la próxima vez que Tor se inicie, antes de que se cargue nada. Los marcadores, los archivos descargados y la lista de descargas se conservan.</string>
+    <string name="clear_data_done">Datos de navegación borrados</string>
+    <string name="clear_data_failed">El motor no confirmó el borrado. Es posible que queden datos.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_privacy_section">Privacidad: siempre activa</string>
+    <string name="settings_etp_row">Protección mejorada contra rastreo: estricta</string>
+    <string name="settings_cookies_row">Cookies de terceros: bloqueadas para rastreadores y aisladas por sitio para el resto</string>
+    <string name="settings_https_row">Modo solo HTTPS: toda dirección se actualiza a HTTPS</string>
+    <string name="settings_gpc_row">Señal Global Privacy Control: enviada</string>
+    <string name="settings_fpp_row">Protección contra huellas digitales: activa</string>
+    <string name="settings_qps_row">Parámetros de rastreo conocidos eliminados de los enlaces</string>
+    <string name="settings_telemetry_row">Telemetría: esta aplicación no envía ninguna: sin analítica, sin informes de fallos, sin reportes de uso</string>
+    <string name="settings_search_section">Búsqueda</string>
+    <string name="settings_search_label">Motor de búsqueda para las palabras de la barra de direcciones</string>
+    <string name="search_engine_duckduckgo">DuckDuckGo</string>
+    <string name="search_engine_brave">Brave Search</string>
+    <string name="search_engine_startpage">Startpage</string>
+    <string name="search_engine_google">Google</string>
+    <string name="settings_general_section">General</string>
+    <string name="settings_clear_on_exit">Borrar los datos de navegación al cerrar la última pestaña</string>
+    <string name="settings_about_section">Acerca de</string>
+    <string name="settings_about_body">Sentinel Browser %1$s. Motor: GeckoView (Mozilla, MPL-2.0), la misma familia de motor que Tor Browser. Bloqueo de anuncios: uBlock Origin (GPL-3.0), incluido sin modificaciones. Hecho por Sentinel Safeguard.</string>
+
+    <!-- Errors / misc -->
+    <string name="error_page_title">Esta página no pudo cargarse</string>
+    <string name="error_page_body">El motor informó: %1$s</string>
+    <string name="private_tab_note">Pestaña privada: nada de esta pestaña se conserva: sin historial, sin marcadores, y sus cookies y datos de sitio viven aparte y se borran al cerrarla. Una excepción: un archivo que descargues desde esta pestaña se guarda en Descargas y aparece allí, como cualquier descarga.</string>
+    <string name="share_chooser">Compartir página</string>
+    <string name="open_in_chooser">Abrir en…</string>
+    <string name="no_other_app">Ninguna otra aplicación puede abrir este enlace</string>
+    <string name="copied">Copiado</string>
+    <string name="copy_address">Copiar dirección</string>
+
+    <!-- Tor -->
+    <string name="menu_new_tor_tab">Nueva pestaña Tor</string>
+    <string name="tray_tor_section">Pestañas Tor</string>
+    <string name="tor_status_off">Tor está desactivado</string>
+    <string name="tor_status_connecting">Conectando a Tor…</string>
+    <string name="tor_status_connected">Tor conectado</string>
+    <string name="tor_status_failed">Tor falló</string>
+    <string name="tor_status_stopping">Deteniendo Tor…</string>
+    <string name="tor_new_tab">Nueva pestaña Tor</string>
+    <string name="tor_stop">Detener Tor</string>
+    <string name="tor_start">Iniciar Tor</string>
+    <string name="tor_space_title">Espacio Tor</string>
+    <string name="tor_indicator">TOR</string>
+    <string name="tor_honest_note">Las pestañas Tor se enrutan por la red Tor. Esto no es el paquete completo de resistencia a huellas digitales de Tor Browser. Las pestañas normales y privadas nunca usan Tor.</string>
+    <string name="tor_http_note">El enrutamiento Tor está activo, pero esta página en sí no es HTTPS: su contenido no está cifrado de extremo a extremo.</string>
+    <string name="tor_home_note">Esta pestaña se enruta por Tor. Escribe una dirección para empezar: las direcciones .onion funcionan aquí.</string>
+    <string name="tor_connecting_body">Tor está creando un circuito. No se carga ninguna página hasta confirmar la conexión: una pestaña Tor nunca se carga sin Tor.</string>
+    <string name="tor_failed_generic">Tor no pudo conectarse. No se cargó ninguna página sin Tor.</string>
+    <string name="tor_failed_prefs">El enrutamiento Tor no pudo configurarse de forma segura, así que no se cargó nada.</string>
+    <string name="tor_failed_proxy_lost">Se perdió la conexión Tor, así que este espacio Tor se cerró en lugar de cargar algo sin Tor.</string>
+    <string name="tor_close_space">Cerrar el espacio Tor</string>
+    <string name="tor_notification_channel">Conexión Tor</string>
+    <string name="tor_notification_title">Sentinel Browser: Tor está activo</string>
+    <string name="tor_notification_text">Tor permanece conectado mientras haya pestañas Tor abiertas.</string>
+    <string name="tor_permission_rationale">Sentinel Browser necesita permiso de notificaciones para mostrar el estado que Android exige mientras Tor permanece conectado en segundo plano.</string>
+    <string name="tor_settings_section">Tor</string>
+    <string name="tor_settings_body">Las pestañas Tor se enrutan por la red Tor en un espacio separado y fijado al proxy. Esto no es el paquete completo de resistencia a huellas digitales de Tor Browser; enruta el tráfico por Tor, pero no hace que este navegador sea idéntico a Tor Browser. Las pestañas normales y privadas nunca usan Tor. Las direcciones de las pestañas Tor se conservan en la bandeja de pestañas para que sigan ahí cuando vuelvas; las pestañas Tor nunca escriben historial ni marcadores, y sus datos de sitios se borran cuando se cierra la última pestaña Tor. Las descargas iniciadas en el espacio Tor se guardan en la carpeta Descargas del dispositivo y aparecen en Descargas con su dirección.</string>
+    <string name="tor_shields_note">Escudos del espacio Tor. El panel de uBlock no está disponible en el espacio Tor.</string>
+
+    <!-- Auth prompt -->
+    <string name="auth_title">Iniciar sesión</string>
+    <string name="auth_body">El sitio %1$s pide un nombre de usuario y una contraseña. Lo que escribas va solo a ese sitio: no se guarda.</string>
+    <string name="auth_username">Nombre de usuario</string>
+    <string name="auth_password">Contraseña</string>
+    <string name="auth_sign_in">Iniciar sesión</string>
+
+    <!-- uBlock surface -->
+    <string name="shields_ublock_version">Versión %1$s</string>
+    <string name="shields_ublock_lists">Las listas de filtros vienen con la extensión incluida y figuran en su propio archivo de recursos, incluido sin modificaciones.</string>
+    <string name="shields_ublock_dashboard">Abrir el panel de uBlock</string>
+</resources>

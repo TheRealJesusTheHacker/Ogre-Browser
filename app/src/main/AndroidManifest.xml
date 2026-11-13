@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The browser's permission surface is exactly two entries:
+         INTERNET — the engine's networking; the browser exists to
+         fetch pages, and every fetch rides GeckoView.
+         ACCESS_NETWORK_STATE — GeckoView reads connectivity state
+         to drive its offline/error behaviour; it exposes nothing
+         about the user and grants no data access.
+         No other permission is declared: no location, no camera,
+         no microphone, no storage, no contacts. Pages that ask for
+         device permissions are refused by the app's permission
+         delegate (nothing to grant), which the record states
+         plainly. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Tor (1.0.0): keeping the Tor process alive while Tor tabs
+         are open requires a foreground service on modern Android;
+         its notification requires POST_NOTIFICATIONS on API 33+.
+         FOREGROUND_SERVICE / FOREGROUND_SERVICE_DATA_SYNC are the
+         FGS type declarations for that one service. Nothing else
+         was added: still no location, camera, microphone, storage,
+         or contacts. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:name=".BrowserApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SentinelBrowserApp"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Other apps can hand web links to Sentinel Browser;
+                 it appears in the system link-open chooser. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity>
+
+        <!-- The Tor space: a SEPARATE PROCESS (:tor) because
+             GeckoView proxy prefs are runtime-global — Tor tabs
+             get their own runtime there, pinned to the Tor SOCKS
+             proxy before any session exists. Not exported: only
+             this app can open it. -->
+        <activity
+            android:name=".tor.TorActivity"
+            android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:exported="false"
+            android:process=":tor"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Keeps Tor alive while Tor tabs are open; dataSync is
+             the honest FGS type for a network transport service. -->
+        <service
+            android:name=".tor.TorKeeperService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- The Tor library's own service (also declared by its
+             AAR manifest; declared here explicitly so its process
+             is the main process, never :tor). -->
+        <service
+            android:name="org.torproject.jni.TorService"
+            android:exported="false" />
+    </application>
+</manifest>

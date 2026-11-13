@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Backup posture (pre-Android-12 form): NOTHING is backed up.
+     Browsing state — tabs, history, bookmarks, downloads, settings —
+     is the user's private record of where they have been; it never
+     leaves the device through Android backup or device transfer.
+     Every domain is excluded, so there is nothing to enumerate when
+     new stores are added: exclusion is the default, not a list. -->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+</full-backup-content>

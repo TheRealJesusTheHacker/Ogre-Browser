@@ -1,0 +1,22 @@
+# Local build configuration — never committed (points at a local SDK)
+local.properties
+
+# Build outputs
+build/
+app/build/
+.gradle/
+out/
+
+# Signing material — the owner's keystore and any credential files
+# live ONLY in custodied storage outside this tree, never in git.
+*.p12
+*.jks
+*.keystore
+keystore.properties
+credentials.txt
+credentials*.txt
+
+# IDE / OS noise
+.idea/
+*.iml
+.DS_Store

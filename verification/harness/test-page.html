@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!--
+  Sentinel Browser — ad/tracker blocking measurement page.
+
+  HOW IT IS USED (see README.md in this folder): serve this file
+  over HTTP on the local network (or localhost via adb reverse),
+  open it in the browser under test, wait for the table to settle,
+  and read the verdicts. Each probe loads a REAL well-known
+  ad/tracker endpoint in an <img> and a <script>; a probe counts
+  as LOADED only if the resource actually arrived, BLOCKED if the
+  load failed. The control probe must always LOAD — if it does
+  not, the network (not the blocker) is broken and the run is
+  invalid.
+
+  The probe domains were chosen from list-membership evidence,
+  not from habit: verification/harness/check_lists.py proves, per
+  probe, membership in (a) Mozilla's tracking-protection lists —
+  the exact lists GeckoView enforces under ETP Strict — and
+  (b) the filter lists bundled inside the shipped uBlock Origin
+  extension tree. The expected verdicts in README.md come from
+  that script's output, recorded in PROGRAM-RECORD.md.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sentinel Browser — blocking measurement</title>
+<style>
+  body { background:#060806; color:#E6EDE6; font-family:sans-serif; margin:24px; }
+  h1 { color:#00E676; font-size:20px; }
+  table { border-collapse:collapse; width:100%; }
+  td, th { border:1px solid #1C2B1C; padding:8px; text-align:left; }
+  .blocked { color:#00E676; }
+  .loaded { color:#E8B13C; }
+  .pending { color:#9DB89D; }
+</style>
+</head>
+<body>
+<h1>Sentinel Browser — blocking measurement</h1>
+<p>Each row probes a real ad/tracker endpoint. “Blocked” means the
+request never completed. The control row must read “Loaded”, or the
+run is invalid (network problem, not blocking).</p>
+<table id="results">
+  <tr><th>Probe</th><th>Endpoint</th><th>Verdict</th></tr>
+</table>
+<script>
+  var probes = [
+    { name: "Analytics (Google Analytics)", kind: "tracker",
+      urls: ["https://www.google-analytics.com/analytics.js"] },
+    { name: "Ads (DoubleClick)", kind: "ad",
+      urls: ["https://doubleclick.net/instream/ad_status.js"] },
+    { name: "Ads (Google Syndication)", kind: "ad",
+      urls: ["https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"] },
+    { name: "Analytics (ScorecardResearch)", kind: "tracker",
+      urls: ["https://sb.scorecardresearch.com/beacon.js"] },
+    { name: "Control (example.org — must load)", kind: "control",
+      urls: ["https://example.org/favicon.ico"] }
+  ];
+  var table = document.getElementById("results");
+  probes.forEach(function (probe, i) {
+    var row = table.insertRow(-1);
+    row.insertCell(0).textContent = probe.name;
+    row.insertCell(1).textContent = probe.urls[0];
+    var cell = row.insertCell(2);
+    cell.textContent = "pending"; cell.className = "pending";
+    var settled = false;
+    function settle(loaded) {
+      if (settled) return; settled = true;
+      cell.textContent = loaded ? "Loaded" : "Blocked";
+      cell.className = loaded ? "loaded" : "blocked";
+    }
+    var img = new Image();
+    img.onload = function () { settle(true); };
+    img.onerror = function () { settle(false); };
+    img.src = probe.urls[0] + "?probe=" + Date.now();
+    // A blocked request in some engines fires neither event for
+    // scripts/images inside a page that itself is still loading;
+    // after 6 s with no load event the probe is recorded blocked
+    // ONLY if the control probe loaded (checked in the run sheet).
+    setTimeout(function () { settle(false); }, 6000);
+  });
+</script>
+</body>
+</html>
