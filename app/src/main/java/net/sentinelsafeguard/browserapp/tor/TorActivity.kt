@@ -914,18 +914,18 @@ class TorActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_SOCKS_PORT = "net.sentinelsafeguard.browserapp.TOR_SOCKS_PORT"
+        const val EXTRA_SOCKS_PORT = "net.sentinelsafeguard.ogrebrowser.TOR_SOCKS_PORT"
 
         /** Result extra (1.1.1): true when the owner left this
          *  space via "Tor connections" and the main window should
          *  open the connections view on return. */
         const val EXTRA_OPEN_CONNECTIONS =
-            "net.sentinelsafeguard.browserapp.OPEN_CONNECTIONS"
+            "net.sentinelsafeguard.ogrebrowser.OPEN_CONNECTIONS"
 
         /** Broadcast the main process sends when Clear Browsing
          *  Data runs (SB2-03): an open Tor space closes. Sent with
          *  the package set, to this app only; the receiver is
          *  registered RECEIVER_NOT_EXPORTED. */
-        const val ACTION_CLEAR_DATA = "net.sentinelsafeguard.browserapp.action.CLEAR_DATA"
+        const val ACTION_CLEAR_DATA = "net.sentinelsafeguard.ogrebrowser.action.CLEAR_DATA"
     }
 }

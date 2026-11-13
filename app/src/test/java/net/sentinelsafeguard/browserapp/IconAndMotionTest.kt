@@ -19,11 +19,16 @@ import net.sentinelsafeguard.browserapp.ui.STAGGER_CAP
  * OWNER PICK, 2026-11-12: Concept C — the ONION RINGS (glowing
  * emerald concentric rings inside the Sentinel triangle outline
  * on near-black). Scope: launcher icon + notification silhouette
- * ONLY; in-app branding surfaces carry the real Sentinel
- * Safeguard logo, byte-pinned below (sha256 8d373bf2…, the same
- * pin the program record carries). Any silent artwork swap —
- * regenerated, recompressed, "improved" — fails this suite until
- * a human re-pins deliberately with the change recorded.
+ * ONLY — unchanged by the rename (owner: "the icon is fine").
+ *
+ * IN-APP BRANDING — OWNER RULING 2026-11-13 (the Ogre rename):
+ * the browser carries its OWN OGRE LOGO on the branding surfaces
+ * (home hero + About), byte-pinned below. The Sentinel Safeguard
+ * logo is OUT of this app entirely (no surface, no asset in the
+ * tree); Sentinel Safeguard LLC remains only as a copyright text
+ * line in About. Any silent artwork swap — regenerated,
+ * recompressed, "improved" — fails this suite until a human
+ * re-pins deliberately with the change recorded.
  */
 class IconAndMotionTest {
 
@@ -66,11 +71,11 @@ class IconAndMotionTest {
     }
 
     @Test
-    fun inAppLogoIsTheRealSentinelLogoByteForByte() {
-        val logo = File(resDir(), "drawable-nodpi/sentinel_logo.jpg")
+    fun inAppLogoIsTheOgreLogoByteForByte() {
+        val logo = File(resDir(), "drawable-nodpi/ogre_logo.png")
         assertTrue(logo.isFile)
         assertEquals(
-            "8d373bf2755f1b9f80d6d9498d7b08924501d368e854635e7091639fa8821910",
+            "87f4da328b8bb2d27984487c9b77d9953539f410b98eb530492d7fab9500f12e",
             sha256(logo),
         )
     }

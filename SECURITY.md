@@ -1,4 +1,4 @@
-# Security — Sentinel Browser
+# Security — Ogre Browser
 
 The evidenced security posture lives in `../PROGRAM-RECORD.md`
 (dependency/hash table, permission justifications, network

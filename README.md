@@ -1,4 +1,4 @@
-# Sentinel Browser
+# Ogre Browser
 
 A privacy-first Android browser from Sentinel Safeguard — a sold
 security product, built to the owner's standing criterion:
@@ -43,7 +43,14 @@ security.*
 - **Emerald Depth** family design (near-black + emerald, zero
   purple), EN/ES chrome parity, ≥48dp targets.
 
-Version **1.0.0** is the completed product. The full design
-record, architecture, feature ledger, dependency/hash table and
-security evidence live in `../PROGRAM-RECORD.md`; measurement
-harnesses live in `verification/`.
+Version **1.0.0** was the completed product, released as
+Sentinel Browser. **Renamed at 1.2.0 (2026-11-13, owner order):
+the browser is now OGRE BROWSER** — new package
+`net.sentinelsafeguard.ogrebrowser` (a fresh install; it does
+not upgrade the old package in place), same custody signer,
+same engine, same Tor. Releases 1.0.0–1.1.1 shipped under the
+Sentinel Browser name and stay in the record under it. The
+full design record, architecture, feature ledger,
+dependency/hash table and security evidence live in
+`../PROGRAM-RECORD.md`; measurement harnesses live in
+`verification/`.

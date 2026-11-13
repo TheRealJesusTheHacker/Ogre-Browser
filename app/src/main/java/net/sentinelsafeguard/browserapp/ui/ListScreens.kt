@@ -258,6 +258,7 @@ private fun DownloadsList() {
 
 @Composable
 private fun SettingsList(vm: BrowserViewModel, onTorConnections: () -> Unit = {}) {
+    val reduced = rememberReducedMotion()
     val torState by vm.torStateFlow.collectAsState()
     val playbackDiag by
         net.sentinelsafeguard.browserapp.media.PlaybackDiagnostics.snapshot.collectAsState()
@@ -452,6 +453,8 @@ private fun SettingsList(vm: BrowserViewModel, onTorConnections: () -> Unit = {}
             }
             Spacer(Modifier.height(18.dp))
             SectionLabel(stringResource(R.string.settings_about_section))
+            OgreLogoMark(size = 72.dp, corner = 16.dp, reduced = reduced)
+            Spacer(Modifier.height(12.dp))
             Text(
                 stringResource(R.string.settings_about_body, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.bodyMedium,

@@ -78,7 +78,7 @@ class TorKeeperService : Service() {
     }
 
     private fun promoteToForeground() {
-        val channelId = "sentinel_tor"
+        val channelId = "ogre_tor"
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager?.createNotificationChannel(

@@ -1,4 +1,4 @@
-# Building the Sentinel Browser App
+# Building the Ogre Browser App
 
 ## Toolchain
 

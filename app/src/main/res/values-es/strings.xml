@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Sentinel Browser</string>
+    <string name="app_name">Ogre Browser</string>
 
     <!-- Address bar / chrome -->
     <string name="address_hint">Buscar o escribir una dirección</string>
@@ -15,7 +15,7 @@
     <string name="forward">Adelante</string>
     <string name="tabs">Pestañas</string>
     <string name="menu">Menú</string>
-    <string name="home_title">Sentinel Browser</string>
+    <string name="home_title">Ogre Browser</string>
     <string name="home_tagline">Privado por diseño. Rastreadores y anuncios bloqueados en el motor, no ocultos después.</string>
     <string name="page_loading">Cargando…</string>
 
@@ -76,7 +76,7 @@
     <!-- Downloads -->
     <string name="downloads_title">Descargas</string>
     <string name="downloads_empty">Aún no hay descargas. Los archivos que descargues se listan aquí y se guardan en la carpeta Descargas del dispositivo.</string>
-    <string name="downloads_note">Las descargas las obtiene el propio Sentinel Browser, con la sesión de la página, y se guardan en la carpeta Descargas del dispositivo. Las descargas que inicies desde pestañas privadas o Tor también aparecen aquí, con la dirección de la que vinieron: guardar un archivo es una elección deliberada, así que su registro se conserva como el de cualquier otra descarga. Si una descarga falla, el motivo se muestra aquí: una descarga nunca falla en silencio.</string>
+    <string name="downloads_note">Las descargas las obtiene el propio Ogre Browser, con la sesión de la página, y se guardan en la carpeta Descargas del dispositivo. Las descargas que inicies desde pestañas privadas o Tor también aparecen aquí, con la dirección de la que vinieron: guardar un archivo es una elección deliberada, así que su registro se conserva como el de cualquier otra descarga. Si una descarga falla, el motivo se muestra aquí: una descarga nunca falla en silencio.</string>
     <string name="download_started">Descarga iniciada: %1$s</string>
     <string name="download_status_running">Descargando: %1$s</string>
     <string name="download_status_done">Guardado en Descargas</string>
@@ -116,7 +116,7 @@
     <string name="settings_general_section">General</string>
     <string name="settings_clear_on_exit">Borrar los datos de navegación al cerrar la última pestaña</string>
     <string name="settings_about_section">Acerca de</string>
-    <string name="settings_about_body">Sentinel Browser %1$s. Motor: GeckoView (Mozilla, MPL-2.0), la misma familia de motor que Tor Browser. Bloqueo de anuncios: uBlock Origin (GPL-3.0), incluido sin modificaciones. Hecho por Sentinel Safeguard.</string>
+    <string name="settings_about_body">Ogre Browser %1$s. Motor: GeckoView (Mozilla, MPL-2.0), la misma familia de motor que Tor Browser. Bloqueo de anuncios: uBlock Origin (GPL-3.0), incluido sin modificaciones. © 2026 Sentinel Safeguard LLC.</string>
 
     <!-- Errors / misc -->
     <string name="error_page_title">Esta página no pudo cargarse</string>
@@ -181,9 +181,9 @@
     <string name="tor_failed_proxy_lost">Se perdió la conexión Tor, así que este espacio Tor se cerró en lugar de cargar algo sin Tor.</string>
     <string name="tor_close_space">Cerrar el espacio Tor</string>
     <string name="tor_notification_channel">Conexión Tor</string>
-    <string name="tor_notification_title">Sentinel Browser: Tor está activo</string>
+    <string name="tor_notification_title">Ogre Browser: Tor está activo</string>
     <string name="tor_notification_text">Tor permanece conectado mientras haya pestañas Tor abiertas.</string>
-    <string name="tor_permission_rationale">Sentinel Browser necesita permiso de notificaciones para mostrar el estado que Android exige mientras Tor permanece conectado en segundo plano.</string>
+    <string name="tor_permission_rationale">Ogre Browser necesita permiso de notificaciones para mostrar el estado que Android exige mientras Tor permanece conectado en segundo plano.</string>
     <string name="tor_settings_section">Tor</string>
     <string name="tor_settings_body">Las pestañas Tor se enrutan por la red Tor en un espacio separado y fijado al proxy. Esto no es el paquete completo de resistencia a huellas digitales de Tor Browser; enruta el tráfico por Tor, pero no hace que este navegador sea idéntico a Tor Browser. Las pestañas normales y privadas nunca usan Tor. Las direcciones de las pestañas Tor se conservan en la bandeja de pestañas para que sigan ahí cuando vuelvas; las pestañas Tor nunca escriben historial ni marcadores, y sus datos de sitios se borran cuando se cierra la última pestaña Tor. Las descargas iniciadas en el espacio Tor se guardan en la carpeta Descargas del dispositivo y aparecen en Descargas con su dirección.</string>
     <string name="tor_shields_note">Escudos del espacio Tor. El panel de uBlock no está disponible en el espacio Tor.</string>
@@ -202,7 +202,7 @@
 
     <!-- Background media playback (1.1.0) -->
     <string name="media_notification_channel">Reproducción de medios</string>
-    <string name="media_permission_rationale">Sentinel Browser necesita permiso de notificaciones para mostrar los controles de reproducción mientras el contenido sigue sonando en segundo plano.</string>
+    <string name="media_permission_rationale">Ogre Browser necesita permiso de notificaciones para mostrar los controles de reproducción mientras el contenido sigue sonando en segundo plano.</string>
     <string name="media_action_play">Reproducir</string>
     <string name="media_action_pause">Pausar</string>
     <string name="media_action_next">Pista siguiente</string>

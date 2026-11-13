@@ -122,7 +122,7 @@ class MediaPlaybackService : Service() {
         val pm = getSystemService(android.os.PowerManager::class.java) ?: return
         val lock = pm.newWakeLock(
             android.os.PowerManager.PARTIAL_WAKE_LOCK,
-            "sentinelbrowser:media-playback",
+            "ogrebrowser:media-playback",
         )
         lock.setReferenceCounted(false)
         runCatching { lock.acquire(WAKE_LOCK_TIMEOUT_MS) }
@@ -359,8 +359,8 @@ class MediaPlaybackService : Service() {
         )
 
     companion object {
-        private const val SESSION_TAG = "SentinelBrowserMedia"
-        private const val CHANNEL_ID = "sentinel_media"
+        private const val SESSION_TAG = "OgreBrowserMedia"
+        private const val CHANNEL_ID = "ogre_media"
         private const val NOTIFICATION_ID = 4202
         private const val ARTWORK_SIZE_PX = 512
 
@@ -371,10 +371,10 @@ class MediaPlaybackService : Service() {
          *  awake indefinitely. */
         private const val WAKE_LOCK_TIMEOUT_MS = 4 * 60 * 60 * 1000L
 
-        const val ACTION_PLAY = "net.sentinelsafeguard.browserapp.media.PLAY"
-        const val ACTION_PAUSE = "net.sentinelsafeguard.browserapp.media.PAUSE"
-        const val ACTION_NEXT = "net.sentinelsafeguard.browserapp.media.NEXT"
-        const val ACTION_PREVIOUS = "net.sentinelsafeguard.browserapp.media.PREVIOUS"
-        const val ACTION_STOP_PLAYBACK = "net.sentinelsafeguard.browserapp.media.STOP_PLAYBACK"
+        const val ACTION_PLAY = "net.sentinelsafeguard.ogrebrowser.media.PLAY"
+        const val ACTION_PAUSE = "net.sentinelsafeguard.ogrebrowser.media.PAUSE"
+        const val ACTION_NEXT = "net.sentinelsafeguard.ogrebrowser.media.NEXT"
+        const val ACTION_PREVIOUS = "net.sentinelsafeguard.ogrebrowser.media.PREVIOUS"
+        const val ACTION_STOP_PLAYBACK = "net.sentinelsafeguard.ogrebrowser.media.STOP_PLAYBACK"
     }
 }

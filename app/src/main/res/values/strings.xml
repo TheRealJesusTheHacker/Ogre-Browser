@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Sentinel Browser</string>
+    <string name="app_name">Ogre Browser</string>
 
     <!-- Address bar / chrome -->
     <string name="address_hint">Search or enter address</string>
@@ -15,7 +15,7 @@
     <string name="forward">Forward</string>
     <string name="tabs">Tabs</string>
     <string name="menu">Menu</string>
-    <string name="home_title">Sentinel Browser</string>
+    <string name="home_title">Ogre Browser</string>
     <string name="home_tagline">Private by design. Trackers and ads blocked at the engine, not hidden after the fact.</string>
     <string name="page_loading">Loading…</string>
 
@@ -76,7 +76,7 @@
     <!-- Downloads -->
     <string name="downloads_title">Downloads</string>
     <string name="downloads_empty">No downloads yet. Files you download are listed here and saved to the device Downloads folder.</string>
-    <string name="downloads_note">Downloads are fetched by Sentinel Browser itself, carrying the page\'s own session, and saved to the device Downloads folder. Downloads you start from private or Tor tabs are listed here too, with the address they came from — saving a file is a deliberate choice, so its record is kept like any other download. If a download fails, the reason shows here — a download never fails silently.</string>
+    <string name="downloads_note">Downloads are fetched by Ogre Browser itself, carrying the page\'s own session, and saved to the device Downloads folder. Downloads you start from private or Tor tabs are listed here too, with the address they came from — saving a file is a deliberate choice, so its record is kept like any other download. If a download fails, the reason shows here — a download never fails silently.</string>
     <string name="download_started">Download started: %1$s</string>
     <string name="download_status_running">Downloading — %1$s</string>
     <string name="download_status_done">Saved to Downloads</string>
@@ -116,7 +116,7 @@
     <string name="settings_general_section">General</string>
     <string name="settings_clear_on_exit">Clear browsing data when the last tab closes</string>
     <string name="settings_about_section">About</string>
-    <string name="settings_about_body">Sentinel Browser %1$s. Engine: GeckoView (Mozilla, MPL-2.0) — the same engine family as Tor Browser. Ad blocking: uBlock Origin (GPL-3.0), shipped unmodified. Made by Sentinel Safeguard.</string>
+    <string name="settings_about_body">Ogre Browser %1$s. Engine: GeckoView (Mozilla, MPL-2.0) — the same engine family as Tor Browser. Ad blocking: uBlock Origin (GPL-3.0), shipped unmodified. © 2026 Sentinel Safeguard LLC.</string>
 
     <!-- Errors / misc -->
     <string name="error_page_title">This page could not be loaded</string>
@@ -181,9 +181,9 @@
     <string name="tor_failed_proxy_lost">The Tor connection was lost, so this Tor space was closed rather than load anything without Tor.</string>
     <string name="tor_close_space">Close Tor space</string>
     <string name="tor_notification_channel">Tor connection</string>
-    <string name="tor_notification_title">Sentinel Browser — Tor is on</string>
+    <string name="tor_notification_title">Ogre Browser — Tor is on</string>
     <string name="tor_notification_text">Tor stays connected while Tor tabs are open.</string>
-    <string name="tor_permission_rationale">Sentinel Browser needs notification permission to show the status Android requires while Tor stays connected in the background.</string>
+    <string name="tor_permission_rationale">Ogre Browser needs notification permission to show the status Android requires while Tor stays connected in the background.</string>
     <string name="tor_settings_section">Tor</string>
     <string name="tor_settings_body">Tor tabs route through the Tor network in a separate, proxy-pinned space. This is not the full Tor Browser fingerprint-resistance package; it routes traffic through Tor but does not make this browser identical to Tor Browser. Normal and private tabs never use Tor. Tor tab addresses are kept in the tab tray so your Tor tabs are still there when you return; Tor tabs never write history or bookmarks, and their site data is wiped when the last Tor tab closes. Downloads started in Tor space are saved to the device Downloads folder and listed in Downloads with their address.</string>
     <string name="tor_shields_note">Tor space shields. Dashboard is not available in Tor space.</string>
@@ -202,7 +202,7 @@
 
     <!-- Background media playback (1.1.0) -->
     <string name="media_notification_channel">Media playback</string>
-    <string name="media_permission_rationale">Sentinel Browser needs notification permission to show playback controls while media keeps playing in the background.</string>
+    <string name="media_permission_rationale">Ogre Browser needs notification permission to show playback controls while media keeps playing in the background.</string>
     <string name="media_action_play">Play</string>
     <string name="media_action_pause">Pause</string>
     <string name="media_action_next">Next track</string>

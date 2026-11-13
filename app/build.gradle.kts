@@ -37,7 +37,7 @@ val releaseSigningReady = presentSigningEnv.size == signingEnvNames.size
 
 if (presentSigningEnv.isNotEmpty() && !releaseSigningReady) {
     throw GradleException(
-        "Sentinel Browser release signing is only partly configured. Set all four of " +
+        "Ogre Browser release signing is only partly configured. Set all four of " +
             signingEnvNames.joinToString(", ") + " — or none of them. " +
             "A signed build needs the owner's custodied keystore; there is no fallback key."
     )
@@ -80,7 +80,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "net.sentinelsafeguard.browserapp"
+        applicationId = "net.sentinelsafeguard.ogrebrowser"
         minSdk = 26
         targetSdk = 35
         // 1.0.0 (2026-11-12, owner order — the completed product):
@@ -124,8 +124,26 @@ android {
         // a disclosed built-in compatibility rule gives
         // music.youtube.com the desktop site by default (the
         // evidence is in PROGRAM-RECORD.md).
-        versionCode = 5
-        versionName = "1.1.1"
+        // 1.2.0 (2026-11-13, owner order): COMPLETE RENAME —
+        // Sentinel Browser is now OGRE BROWSER. applicationId
+        // net.sentinelsafeguard.browserapp ->
+        // net.sentinelsafeguard.ogrebrowser (a NEW package: this
+        // release is a fresh install, it does not upgrade 1.1.1
+        // in place; the custody signer is unchanged). Launcher
+        // label and every user-visible product string renamed
+        // EN+ES; repo renamed to Ogre-Browser. The internal
+        // Kotlin namespace stays net.sentinelsafeguard.browserapp
+        // (source organization only — Android identity is the
+        // applicationId, which IS renamed), the SENTINEL_APP_*
+        // signing env names stay (custodied identifiers). The
+        // browser also gets its OWN Ogre logo (owner branding
+        // change, same day): the Sentinel Safeguard logo is OUT
+        // of the app entirely — the Ogre logo carries the home
+        // hero and About — and Sentinel Safeguard LLC remains
+        // only as a copyright text line in About. No engine,
+        // privacy, Tor-transport, or data change.
+        versionCode = 6
+        versionName = "1.2.0"
 
         // GeckoView ships every ABI in one AAR; the owner's device
         // class is arm64-v8a, so the APK carries only that ABI's
@@ -219,7 +237,7 @@ val verifyReleaseSigning by tasks.registering {
     doLast {
         if (!releaseSigningReady) {
             throw GradleException(
-                "No signed Sentinel Browser build can be made here: the signing environment is not set. " +
+                "No signed Ogre Browser build can be made here: the signing environment is not set. " +
                     "Set SENTINEL_APP_KEYSTORE, SENTINEL_APP_KEYSTORE_PASSWORD, " +
                     "SENTINEL_APP_KEY_ALIAS and SENTINEL_APP_KEY_PASSWORD from the owner's " +
                     "custodied keystore secrets, then run the signed task again. Unsigned and " +

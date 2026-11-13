@@ -12,7 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -89,9 +88,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -727,12 +724,7 @@ private fun HomeSurface(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.weight(0.55f))
-        Image(
-            painter = painterResource(R.drawable.sentinel_logo),
-            contentDescription = null,
-            modifier = Modifier.size(112.dp).clip(RoundedCornerShape(20.dp)),
-            contentScale = ContentScale.Crop,
-        )
+        OgreLogoMark(size = 112.dp, corner = 20.dp, reduced = reduced, playOnce = true)
         Spacer(Modifier.height(20.dp))
         // The title's color is PINNED to the on-background token
         // (ChromeLogic.HomeTitleColor): 1.0.0 shipped this Text

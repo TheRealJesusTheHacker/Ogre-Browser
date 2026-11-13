@@ -28,7 +28,7 @@ engine enforces them with THIS app's settings. Protocol:
 1. Serve this folder on the test network:
    `python3 -m http.server 8000` in this directory, or copy
    `test-page.html` to any local static host.
-2. On the device, open Sentinel Browser, load the page.
+2. On the device, open Ogre Browser, load the page.
 3. Wait ~8 seconds for the table to settle. Expected verdicts
    with the shipped defaults (ETP Strict + uBlock active):
    - Analytics (Google Analytics): **Blocked**
