@@ -267,6 +267,17 @@ class SettingsStore(private val store: JsonFile) {
         set(value) {
             store.write(store.read().put("clearOnExit", value))
         }
+
+    /** Background playback (1.1.0): while on (the default), a
+     *  media foreground service keeps the browser alive during
+     *  playback with the screen off. While off, no media service
+     *  ever starts and playing media pauses when the app leaves
+     *  the foreground. The Settings copy states both halves. */
+    var backgroundPlayback: Boolean
+        get() = store.read().optBoolean("backgroundPlayback", true)
+        set(value) {
+            store.write(store.read().put("backgroundPlayback", value))
+        }
 }
 
 /** Download progress truth — pure, so the downloads UI can only

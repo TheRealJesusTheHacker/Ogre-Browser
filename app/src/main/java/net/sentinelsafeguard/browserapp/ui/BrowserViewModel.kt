@@ -13,12 +13,15 @@ import net.sentinelsafeguard.browserapp.data.HistoryStore
 import net.sentinelsafeguard.browserapp.data.JsonFile
 import net.sentinelsafeguard.browserapp.data.SearchEngine
 import net.sentinelsafeguard.browserapp.data.SettingsStore
+import net.sentinelsafeguard.browserapp.data.SitePolicy
+import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
 import net.sentinelsafeguard.browserapp.engine.AuthChallenge
 import net.sentinelsafeguard.browserapp.engine.BrowserRuntime
 import net.sentinelsafeguard.browserapp.engine.Downloads
 import net.sentinelsafeguard.browserapp.engine.ExtensionState
 import net.sentinelsafeguard.browserapp.engine.SessionHost
 import net.sentinelsafeguard.browserapp.engine.TabHostEvent
+import net.sentinelsafeguard.browserapp.media.MediaPlaybackController
 import net.sentinelsafeguard.browserapp.tor.TorManager
 import net.sentinelsafeguard.browserapp.tor.TorReadiness
 import net.sentinelsafeguard.browserapp.tor.TorStatus
@@ -62,6 +65,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     val historyStore = HistoryStore(JsonFile(File(filesDir, "history.json")))
     val downloadsStore = DownloadsStore(JsonFile(File(filesDir, "downloads.json")))
     val settingsStore = SettingsStore(JsonFile(File(filesDir, "settings.json")))
+    val siteSettingsStore = SiteSettingsStore(JsonFile(File(filesDir, "site-settings.json")))
 
     private val tabStore = TabStore()
     private val shields = ShieldCounts()
@@ -98,6 +102,43 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             }
         },
     )
+
+    // Background media playback (1.1.0): the controller consumes
+    // the engine's media-session events (below), runs the pure
+    // MediaLogic decisions, and drives the foreground service,
+    // the hub, and audio focus. Its controls land back on this
+    // host's per-tab engine media sessions.
+    val mediaController = MediaPlaybackController(
+        context = app.applicationContext,
+        host = object : MediaPlaybackController.HostControls {
+            override fun play(tabId: String) = host.mediaPlay(tabId)
+            override fun pause(tabId: String) = host.mediaPause(tabId)
+            override fun stop(tabId: String) = host.mediaStop(tabId)
+            override fun next(tabId: String) = host.mediaNextTrack(tabId)
+            override fun previous(tabId: String) = host.mediaPreviousTrack(tabId)
+            override fun seekTo(tabId: String, positionSec: Double) =
+                host.mediaSeekTo(tabId, positionSec)
+            override fun seekForward(tabId: String) = host.mediaSeekForward(tabId)
+            override fun seekBackward(tabId: String) = host.mediaSeekBackward(tabId)
+            override fun focusChange(tabId: String, geckoChange: Int) =
+                host.mediaFocusChange(tabId, geckoChange)
+            override fun artwork(tabId: String) = host.mediaArtwork(tabId)
+        },
+        enabled = { settingsStore.backgroundPlayback },
+        pageTitle = { tabId ->
+            tabStore.tabs.firstOrNull { it.id == tabId }?.let { tab ->
+                tab.title.ifBlank { UrlLogic.hostOf(tab.url) }
+            } ?: ""
+        },
+    )
+
+    /** Bumps when media first activates — the UI asks for
+     *  notification permission at that moment, in context. */
+    val mediaActivationCount: StateFlow<Int> = mediaController.activationCount
+
+    /** The last host whose per-site settings were applied per
+     *  tab — resolution runs on host CHANGE, not per event. */
+    private val appliedSiteHost = mutableMapOf<String, String>()
 
     init {
         Downloads.init(downloadsStore)
@@ -162,8 +203,55 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         // page loads only in Tor space, on the Tor runtime.
         if (tab.kind == TabKind.TOR) return
         errors.remove(tab.id)
+        // Per-site settings resolve BEFORE the session is asked
+        // for, so a session is never created with the wrong
+        // desktop/protection posture for the site it is about
+        // to load.
+        resolveSiteSettings(tab.id, url)
         host.sessionFor(tabStore.tabs.first { it.id == tab.id }).loadUri(url)
         publish()
+    }
+
+    /** Applies the effective per-site settings for [url]'s host
+     *  to the tab (and to its live session, if one exists).
+     *  Runs on host CHANGE only — redirects within a host and
+     *  repeat events are no-ops. NORMAL tabs resolve saved
+     *  choices + compat rules + defaults; PRIVATE tabs resolve
+     *  compat rules + defaults only and never touch the store;
+     *  TOR tabs are Tor space's business entirely. */
+    private fun resolveSiteSettings(tabId: String, url: String) {
+        val tab = tabStore.tabs.firstOrNull { it.id == tabId } ?: return
+        val siteHost = UrlLogic.hostOf(url)
+        if (siteHost.isBlank()) return
+        if (appliedSiteHost[tabId] == siteHost) return
+        appliedSiteHost[tabId] = siteHost
+        var updated = tab
+        when (tab.kind) {
+            TabKind.NORMAL -> {
+                val saved = siteSettingsStore.overrideFor(siteHost)
+                val desktop = SitePolicy.effectiveDesktopMode(siteHost, saved, tab.desktopMode)
+                val etp = SitePolicy.effectiveTrackingProtection(saved)
+                if (desktop != tab.desktopMode) updated = updated.copy(desktopMode = desktop)
+                if (etp != tab.trackingProtection) {
+                    updated = updated.copy(trackingProtection = etp)
+                }
+            }
+            TabKind.PRIVATE -> {
+                val desktop = SitePolicy.effectiveDesktopMode(siteHost, null, tab.desktopMode)
+                if (desktop != tab.desktopMode) updated = updated.copy(desktopMode = desktop)
+            }
+            TabKind.TOR -> return
+        }
+        if (updated != tab) {
+            val desktopChanged = updated.desktopMode != tab.desktopMode
+            val etpChanged = updated.trackingProtection != tab.trackingProtection
+            tabStore.update(tabId) { updated }
+            if (host.peekSession(tabId) != null) {
+                if (desktopChanged) host.setDesktopMode(updated, updated.desktopMode)
+                if (etpChanged) host.setTrackingProtection(updated, updated.trackingProtection)
+            }
+            publish()
+        }
     }
 
     fun reloadOrStop() {
@@ -196,6 +284,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     fun closeTab(id: String) {
         val closed = tabStore.close(id) ?: return
         host.closeTab(id)
+        mediaController.onTabClosed(id)
+        appliedSiteHost.remove(id)
         shields.forgetTab(id)
         errors.remove(id)
         if (tabStore.tabs.isEmpty()) {
@@ -222,6 +312,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val closing = tabStore.closeAllEphemeral()
         closing.forEach {
             host.closeTab(it.id)
+            mediaController.onTabClosed(it.id)
+            appliedSiteHost.remove(it.id)
             shields.forgetTab(it.id)
         }
         if (tabStore.tabs.isEmpty()) tabStore.open(TabKind.NORMAL)
@@ -367,21 +459,79 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         _history.value = historyStore.all
     }
 
-    fun toggleTabProtection() {
+    /** Tracking protection for the CURRENT SITE (1.1.0: per-site
+     *  since this release). For a NORMAL tab the choice is saved
+     *  for the site and reapplied on every future visit; for a
+     *  PRIVATE tab it applies to this tab only and is never
+     *  written anywhere. Applies live to the session either way. */
+    fun setSiteProtection(enabled: Boolean) {
         val tab = tabStore.selected ?: return
-        val updated = tab.copy(trackingProtection = !tab.trackingProtection)
+        if (tab.kind == TabKind.TOR) return
+        if (tab.kind == TabKind.NORMAL) {
+            UrlLogic.hostOf(tab.url).takeIf { it.isNotBlank() }
+                ?.let { siteSettingsStore.setTrackingProtection(it, enabled) }
+        }
+        val updated = tab.copy(trackingProtection = enabled)
         tabStore.update(tab.id) { updated }
-        host.setTrackingProtection(updated, updated.trackingProtection)
+        host.setTrackingProtection(updated, enabled)
         publish()
     }
 
-    fun toggleDesktopMode() {
+    /** Desktop site for the CURRENT SITE, same persistence shape
+     *  as [setSiteProtection]. Applying it reloads the session
+     *  in the new user-agent mode (the host's existing path). */
+    fun setSiteDesktopMode(enabled: Boolean) {
         val tab = tabStore.selected ?: return
-        val updated = tab.copy(desktopMode = !tab.desktopMode)
+        if (tab.kind == TabKind.TOR) return
+        if (tab.kind == TabKind.NORMAL) {
+            UrlLogic.hostOf(tab.url).takeIf { it.isNotBlank() }
+                ?.let { siteSettingsStore.setDesktopMode(it, enabled) }
+        }
+        val updated = tab.copy(desktopMode = enabled)
         tabStore.update(tab.id) { updated }
-        host.setDesktopMode(updated, updated.desktopMode)
+        host.setDesktopMode(updated, enabled)
         publish()
     }
+
+    /** Where the selected tab's desktop-site value came from —
+     *  the site panel says it out loud ("your saved choice" /
+     *  "a compatibility rule" / the plain default). */
+    fun desktopSourceFor(tab: TabState): SitePolicy.Source {
+        val siteHost = UrlLogic.hostOf(tab.url)
+        if (siteHost.isBlank()) return SitePolicy.Source.DEFAULT
+        val saved = if (tab.kind == TabKind.NORMAL) {
+            siteSettingsStore.overrideFor(siteHost)
+        } else {
+            null
+        }
+        return SitePolicy.desktopSource(siteHost, saved)
+    }
+
+    /** True when the selected tab's protection value is the
+     *  owner's saved choice for this site (vs the default). */
+    fun protectionIsSavedChoice(tab: TabState): Boolean {
+        if (tab.kind != TabKind.NORMAL) return false
+        val siteHost = UrlLogic.hostOf(tab.url)
+        if (siteHost.isBlank()) return false
+        return siteSettingsStore.overrideFor(siteHost)?.trackingProtection != null
+    }
+
+    /** Writes (or clears, with null) the owner's desktop-site
+     *  choice for an arbitrary host — the Settings compatibility
+     *  section's remove/restore acts here — then re-resolves the
+     *  selected tab if it is showing that host. */
+    fun setSiteDesktopChoice(siteHost: String, value: Boolean?) {
+        siteSettingsStore.setDesktopMode(siteHost, value)
+        val tab = tabStore.selected ?: return
+        if (UrlLogic.hostOf(tab.url) == siteHost) {
+            appliedSiteHost.remove(tab.id)
+            resolveSiteSettings(tab.id, tab.url)
+            publish()
+        }
+    }
+
+    fun siteDesktopChoice(siteHost: String): Boolean? =
+        siteSettingsStore.overrideFor(siteHost)?.desktopMode
 
     fun tabShieldsTotal(tabId: String): Int = shields.totalFor(tabId)
 
@@ -451,6 +601,8 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         val closing = tabStore.closeAllEphemeral()
         closing.forEach {
             host.closeTab(it.id)
+            mediaController.onTabClosed(it.id)
+            appliedSiteHost.remove(it.id)
             shields.forgetTab(it.id)
             errors.remove(it.id)
         }
@@ -495,12 +647,35 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         settingsStore.clearOnExit = value
     }
 
+    fun setBackgroundPlayback(value: Boolean) {
+        settingsStore.backgroundPlayback = value
+        mediaController.onEnabledChanged()
+    }
+
+    /** The main activity left the foreground. With Background
+     *  playback ON this is deliberately a no-op — keeping media
+     *  alive in the background is the feature. With it OFF, the
+     *  controller pauses whatever is playing (its copy in
+     *  Settings states exactly this). */
+    fun onAppBackgrounded() {
+        mediaController.pauseAllPlaying()
+    }
+
+    override fun onCleared() {
+        mediaController.release()
+        super.onCleared()
+    }
+
     // -- engine events ---------------------------------------------------
 
     private fun onHostEvent(event: TabHostEvent) {
         when (event) {
             is TabHostEvent.LocationChanged -> {
                 tabStore.update(event.tabId) { it.copy(url = event.url) }
+                // A navigation (or redirect chain) that lands on
+                // a DIFFERENT host re-resolves the per-site
+                // settings for the tab.
+                resolveSiteSettings(event.tabId, event.url)
                 // History title refresh rides the recorder on
                 // title change too (below).
             }
@@ -533,6 +708,37 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             is TabHostEvent.LoadError -> {
                 errors[event.tabId] = event.category
                 tabStore.update(event.tabId) { it.copy(loading = false) }
+            }
+            is TabHostEvent.MediaActivated -> {
+                mediaController.onActivated(event.tabId)
+                return
+            }
+            is TabHostEvent.MediaDeactivated -> {
+                mediaController.onDeactivated(event.tabId)
+                return
+            }
+            is TabHostEvent.MediaPlayback -> {
+                mediaController.onPlayState(event.tabId, event.playing)
+                return
+            }
+            is TabHostEvent.MediaMetadataChanged -> {
+                mediaController.onMetadata(
+                    event.tabId, event.title, event.artist, event.album,
+                )
+                return
+            }
+            is TabHostEvent.MediaFeaturesChanged -> {
+                mediaController.onFeatures(event.tabId, event.features)
+                return
+            }
+            is TabHostEvent.MediaPositionChanged -> {
+                mediaController.onPosition(
+                    event.tabId,
+                    event.positionSec,
+                    event.durationSec,
+                    event.playbackRate,
+                )
+                return
             }
             is TabHostEvent.AuthRequested -> {
                 _pendingAuth.value = event.challenge

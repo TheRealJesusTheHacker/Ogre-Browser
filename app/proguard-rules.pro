@@ -16,5 +16,7 @@
 -keep class net.freehaven.tor.control.** { *; }
 -keep class net.sentinelsafeguard.browserapp.tor.TorActivity { *; }
 -keep class net.sentinelsafeguard.browserapp.tor.TorKeeperService { *; }
+# Background media playback (1.1.0): manifest-referenced service.
+-keep class net.sentinelsafeguard.browserapp.media.MediaPlaybackService { *; }
 -dontwarn org.torproject.jni.**
 -dontwarn net.freehaven.tor.control.**

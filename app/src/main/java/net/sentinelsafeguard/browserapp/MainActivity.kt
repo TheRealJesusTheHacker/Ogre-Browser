@@ -28,4 +28,20 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         vm.handleViewIntent(intent)
     }
+
+    override fun onStop() {
+        super.onStop()
+        // Background playback audit (1.1.0): NOTHING in this app
+        // pauses or suspends engine sessions when the activity
+        // leaves the foreground — no onPause/onStop override
+        // touches a session, and the GeckoView's view binding
+        // releases only the rendering surface, never the session.
+        // The single deliberate exception lives in the
+        // ViewModel: with the owner's Background playback setting
+        // OFF, playing media pauses here, because that is the
+        // setting's stated meaning. With it ON (the default),
+        // this call is a no-op and the media foreground service
+        // carries playback through screen-off and app switches.
+        vm.onAppBackgrounded()
+    }
 }

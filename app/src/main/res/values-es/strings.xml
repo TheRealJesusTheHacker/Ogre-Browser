@@ -52,7 +52,7 @@
     <string name="shields_counts_note">Los conteos vienen del registro de bloqueo del propio motor para esta pestaña: nada se estima.</string>
     <string name="shields_etp_label">Protección mejorada contra rastreo</string>
     <string name="shields_etp_strict_note">Estricta: fijada para todo el navegador</string>
-    <string name="shields_tab_protection">Protección en esta pestaña</string>
+    <string name="shields_tab_protection">Protección para este sitio</string>
     <string name="shields_ublock_label">uBlock Origin (bloqueo de anuncios)</string>
     <string name="shields_ublock_ready">Activo</string>
     <string name="shields_ublock_loading">Iniciando…</string>
@@ -168,4 +168,31 @@
     <string name="shields_ublock_version">Versión %1$s</string>
     <string name="shields_ublock_lists">Las listas de filtros vienen con la extensión incluida y figuran en su propio archivo de recursos, incluido sin modificaciones.</string>
     <string name="shields_ublock_dashboard">Abrir el panel de uBlock</string>
+
+    <!-- Background media playback (1.1.0) -->
+    <string name="media_notification_channel">Reproducción de medios</string>
+    <string name="media_permission_rationale">Sentinel Browser necesita permiso de notificaciones para mostrar los controles de reproducción mientras el contenido sigue sonando en segundo plano.</string>
+    <string name="media_action_play">Reproducir</string>
+    <string name="media_action_pause">Pausar</string>
+    <string name="media_action_next">Pista siguiente</string>
+    <string name="media_action_previous">Pista anterior</string>
+    <string name="settings_media_section">Reproducción</string>
+    <string name="settings_background_playback">Reproducción en segundo plano</string>
+    <string name="settings_background_playback_body">Mientras una página tenga contenido reproduciéndose o en pausa, un servicio de reproducción mantiene el navegador activo para que el sonido continúe con la pantalla apagada o la app en segundo plano, con controles en la pantalla de bloqueo. El servicio funciona solo mientras haya contenido activo: cuando la reproducción termina en todas partes, se detiene. Nunca funciona cuando no se ha reproducido nada. Desactívalo y el servicio nunca se iniciará; el contenido se pausará cuando salgas de la app.</string>
+
+    <!-- Per-site settings + site compatibility (1.1.0) -->
+    <string name="shields_desktop_site">Sitio de escritorio</string>
+    <string name="shields_source_yours">Tu elección guardada para este sitio</string>
+    <string name="shields_source_compat">Activado para este sitio por una regla de compatibilidad: Ajustes la enumera</string>
+    <string name="shields_source_default">Valor predeterminado del navegador para este sitio</string>
+    <string name="shields_not_saved_note">Solo esta pestaña: no se guarda nada</string>
+    <string name="settings_site_compat_section">Compatibilidad de sitios</string>
+    <string name="settings_site_compat_body">Una breve lista integrada de sitios cuyas páginas no funcionan con los valores predeterminados de este navegador. Cada regla tiene nombre, dice qué cambia y es solo un valor predeterminado: tu elección guardada para un sitio siempre prevalece.</string>
+    <string name="settings_site_compat_music">music.youtube.com — YouTube Music envía los navegadores de teléfono a su página en la tienda de aplicaciones en lugar del sitio; el sitio de escritorio es el que sí servirá.</string>
+    <string name="site_compat_state_rule">Sitio de escritorio activado: regla de compatibilidad</string>
+    <string name="site_compat_state_standard">Comportamiento estándar: tu elección</string>
+    <string name="site_compat_state_yours">Sitio de escritorio activado: tu elección guardada</string>
+    <string name="site_compat_use_standard">Usar comportamiento estándar</string>
+    <string name="site_compat_restore_rule">Restaurar regla de compatibilidad</string>
+    <string name="site_compat_clear_choice">Borrar elección guardada</string>
 </resources>

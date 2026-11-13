@@ -257,6 +257,8 @@ private fun DownloadsList() {
 private fun SettingsList(vm: BrowserViewModel) {
     var searchEngine by remember { mutableStateOf(vm.settingsStore.searchEngine) }
     var clearOnExit by remember { mutableStateOf(vm.settingsStore.clearOnExit) }
+    var backgroundPlayback by remember { mutableStateOf(vm.settingsStore.backgroundPlayback) }
+    var musicDesktopChoice by remember { mutableStateOf(vm.siteDesktopChoice("music.youtube.com")) }
     LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
         item {
             SectionLabel(stringResource(R.string.settings_privacy_section))
@@ -282,6 +284,74 @@ private fun SettingsList(vm: BrowserViewModel) {
                 color = SentinelMuted,
             )
             Spacer(Modifier.height(6.dp))
+        }
+        item {
+            // Playback (1.1.0): the background-playback toggle
+            // and its honest body — the service is bounded by
+            // active media, and the copy says so.
+            SectionLabel(stringResource(R.string.settings_media_section))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.settings_background_playback),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = backgroundPlayback,
+                    onCheckedChange = {
+                        backgroundPlayback = it
+                        vm.setBackgroundPlayback(it)
+                    },
+                    colors = SwitchDefaults.colors(checkedTrackColor = SentinelGreen),
+                )
+            }
+            Text(
+                stringResource(R.string.settings_background_playback_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+            )
+            Spacer(Modifier.height(18.dp))
+            // Site compatibility (1.1.0): every built-in rule is
+            // named here with its reason and its current state;
+            // the owner's choice overrides a rule and the rule
+            // can be restored — nothing hidden, nothing locked.
+            SectionLabel(stringResource(R.string.settings_site_compat_section))
+            Text(
+                stringResource(R.string.settings_site_compat_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.settings_site_compat_music),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                stringResource(
+                    when (musicDesktopChoice) {
+                        null -> R.string.site_compat_state_rule
+                        true -> R.string.site_compat_state_yours
+                        false -> R.string.site_compat_state_standard
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = SentinelMuted,
+            )
+            when (musicDesktopChoice) {
+                null -> TextButton(onClick = {
+                    vm.setSiteDesktopChoice("music.youtube.com", false)
+                    musicDesktopChoice = false
+                }) { Text(stringResource(R.string.site_compat_use_standard)) }
+                true -> TextButton(onClick = {
+                    vm.setSiteDesktopChoice("music.youtube.com", null)
+                    musicDesktopChoice = null
+                }) { Text(stringResource(R.string.site_compat_clear_choice)) }
+                false -> TextButton(onClick = {
+                    vm.setSiteDesktopChoice("music.youtube.com", null)
+                    musicDesktopChoice = null
+                }) { Text(stringResource(R.string.site_compat_restore_rule)) }
+            }
+            Spacer(Modifier.height(18.dp))
         }
         items(SearchEngine.entries) { engine ->
             Row(

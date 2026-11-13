@@ -81,6 +81,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import net.sentinelsafeguard.browserapp.R
 import net.sentinelsafeguard.browserapp.data.SearchEngine
+import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.engine.Downloads
 import net.sentinelsafeguard.browserapp.engine.ExtensionState
 import net.sentinelsafeguard.browserapp.tabs.PrivacyRules
@@ -155,6 +157,27 @@ fun BrowserScreen(vm: BrowserViewModel) {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* Denied or granted, Tor still runs — see TorKeeperService. */ }
+
+    // Notification permission for media playback is asked IN
+    // CONTEXT — the first time a page's media actually activates
+    // in this process — never at first launch. If the owner
+    // denies it, playback still survives in the background; the
+    // media notification (and with it the system media controls)
+    // is then not user-visible on API 33+, the same posture the
+    // Tor keeper records.
+    val mediaActivations by vm.mediaActivationCount.collectAsState()
+    var mediaPermissionAsked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(mediaActivations) {
+        if (mediaActivations > 0 && !mediaPermissionAsked &&
+            android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            mediaPermissionAsked = true
+            Toast.makeText(context, R.string.media_permission_rationale, Toast.LENGTH_LONG).show()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     fun openTorSpace(selectedId: String?) {
         vm.writeTorSync(selectedId)
@@ -569,12 +592,12 @@ private fun ChromeBar(
                             trailingIcon = {
                                 Switch(
                                     checked = tab.desktopMode,
-                                    onCheckedChange = { vm.toggleDesktopMode() },
+                                    onCheckedChange = { vm.setSiteDesktopMode(it) },
                                     colors = SwitchDefaults.colors(checkedTrackColor = SentinelGreen),
                                 )
                             },
                             onClick = {
-                                vm.toggleDesktopMode()
+                                vm.setSiteDesktopMode(!tab.desktopMode)
                             },
                         )
                         DropdownMenuItem(
@@ -1014,13 +1037,63 @@ private fun ShieldsPanel(vm: BrowserViewModel, tab: TabState) {
                 Text(stringResource(R.string.shields_etp_strict_note), style = MaterialTheme.typography.bodySmall, color = SentinelMuted)
             }
         }
+        // Per-site controls (1.1.0): the panel speaks for the
+        // SITE in this tab — its host is named, both switches
+        // show their effective state, and where the value came
+        // from is stated under it. NORMAL tabs save their choice
+        // for the site; PRIVATE tabs apply it to this tab only
+        // and save nothing (stated, not implied).
+        val siteHost = UrlLogic.hostOf(tab.url)
+        if (siteHost.isNotBlank()) {
+            Text(
+                siteHost,
+                style = MaterialTheme.typography.bodyMedium,
+                color = SentinelMuted,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.shields_tab_protection), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(
+                        when {
+                            tab.kind != TabKind.NORMAL -> R.string.shields_not_saved_note
+                            vm.protectionIsSavedChoice(tab) -> R.string.shields_source_yours
+                            else -> R.string.shields_source_default
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                )
             }
             Switch(
                 checked = tab.trackingProtection,
-                onCheckedChange = { vm.toggleTabProtection() },
+                onCheckedChange = { vm.setSiteProtection(it) },
+                colors = SwitchDefaults.colors(checkedTrackColor = SentinelGreen),
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.shields_desktop_site), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(
+                        when {
+                            tab.kind != TabKind.NORMAL -> R.string.shields_not_saved_note
+                            vm.desktopSourceFor(tab) == SitePolicy.Source.USER ->
+                                R.string.shields_source_yours
+                            vm.desktopSourceFor(tab) == SitePolicy.Source.COMPAT ->
+                                R.string.shields_source_compat
+                            else -> R.string.shields_source_default
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                )
+            }
+            Switch(
+                checked = tab.desktopMode,
+                onCheckedChange = { vm.setSiteDesktopMode(it) },
                 colors = SwitchDefaults.colors(checkedTrackColor = SentinelGreen),
             )
         }

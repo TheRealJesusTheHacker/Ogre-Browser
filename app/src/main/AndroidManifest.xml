@@ -24,6 +24,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Background media playback (1.1.0): the mediaPlayback
+         foreground-service type declaration for
+         MediaPlaybackService below. The service runs ONLY while
+         a page has active media (see its header); this permission
+         exists so that service may use its honest type. The base
+         FOREGROUND_SERVICE permission above already covers
+         starting it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
         android:name=".BrowserApplication"
@@ -84,5 +92,16 @@
         <service
             android:name="org.torproject.jni.TorService"
             android:exported="false" />
+
+        <!-- Background media playback (1.1.0): keeps the process
+             alive while a page has active media so playback
+             survives screen-off and app switches, and carries
+             the framework media session (lock-screen controls).
+             Not exported; nothing outside the app can start it,
+             and it stops itself when no media is active. -->
+        <service
+            android:name=".media.MediaPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 </manifest>

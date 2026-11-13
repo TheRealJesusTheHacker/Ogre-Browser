@@ -11,6 +11,8 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.Image
+import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.WebResponse
 
 // ---------------------------------------------------------------------------
@@ -54,6 +56,28 @@ sealed interface TabHostEvent {
     data class CloseRequested(val tabId: String) : TabHostEvent
     data class FullScreenChanged(val tabId: String, val fullScreen: Boolean) : TabHostEvent
     data class AuthRequested(val challenge: AuthChallenge) : TabHostEvent
+
+    // Media session events (1.1.0): the engine's MediaSession
+    // delegate, translated. These carry only what the page's
+    // media actually reported — state the media layer may act
+    // on, never a guess.
+    data class MediaActivated(val tabId: String) : TabHostEvent
+    data class MediaDeactivated(val tabId: String) : TabHostEvent
+    data class MediaPlayback(val tabId: String, val playing: Boolean) : TabHostEvent
+    data class MediaMetadataChanged(
+        val tabId: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+    ) : TabHostEvent
+
+    data class MediaFeaturesChanged(val tabId: String, val features: Long) : TabHostEvent
+    data class MediaPositionChanged(
+        val tabId: String,
+        val positionSec: Double,
+        val durationSec: Double,
+        val playbackRate: Double,
+    ) : TabHostEvent
 }
 
 class SessionHost(
@@ -74,6 +98,14 @@ class SessionHost(
     private val kinds = mutableMapOf<String, TabKind>()
     private val titles = mutableMapOf<String, String>()
     private val forwardKnown = mutableMapOf<String, Boolean>()
+
+    /** Live engine media sessions, keyed by tab — populated by
+     *  the MediaSession delegate's onActivated, removed on
+     *  deactivation and on tab close. The media layer's control
+     *  calls land here; a tab with no entry has no controllable
+     *  media, and the call is a no-op by construction. */
+    private val mediaSessions = mutableMapOf<String, MediaSession>()
+    private val mediaArtwork = mutableMapOf<String, Image>()
 
     /** The UI layer sets this to complete a pending auth prompt.
      *  Keyed by tabId; completing removes it. */
@@ -117,6 +149,56 @@ class SessionHost(
 
     fun peekSession(tabId: String): GeckoSession? = sessions[tabId]
 
+    // -- media controls (1.1.0) --------------------------------------
+    // Each call reaches the engine's MediaSession for the tab —
+    // the page's own media machinery answers (or not, per its
+    // advertised features). Nothing here fabricates a state: the
+    // delegate events above are the only truth about what the
+    // media did in response.
+
+    fun mediaPlay(tabId: String) {
+        mediaSessions[tabId]?.play()
+    }
+
+    fun mediaPause(tabId: String) {
+        mediaSessions[tabId]?.pause()
+    }
+
+    fun mediaStop(tabId: String) {
+        mediaSessions[tabId]?.stop()
+    }
+
+    fun mediaNextTrack(tabId: String) {
+        mediaSessions[tabId]?.nextTrack()
+    }
+
+    fun mediaPreviousTrack(tabId: String) {
+        mediaSessions[tabId]?.previousTrack()
+    }
+
+    fun mediaSeekTo(tabId: String, positionSec: Double) {
+        mediaSessions[tabId]?.seekTo(positionSec, false)
+    }
+
+    fun mediaSeekForward(tabId: String) {
+        mediaSessions[tabId]?.seekForward()
+    }
+
+    fun mediaSeekBackward(tabId: String) {
+        mediaSessions[tabId]?.seekBackward()
+    }
+
+    /** Forwards a system audio-focus change into the engine
+     *  (MediaSession.SYSTEM_AUDIO_FOCUS_* values). Gecko owns
+     *  the page's reaction — pause, duck, or resume. */
+    fun mediaFocusChange(tabId: String, geckoFocusChange: Int) {
+        mediaSessions[tabId]?.notifySystemAudioFocusChange(geckoFocusChange)
+    }
+
+    /** The page-provided artwork handle for the tab's media, if
+     *  the metadata carried one. */
+    fun mediaArtwork(tabId: String): Image? = mediaArtwork[tabId]
+
     fun setTrackingProtection(tab: TabState, enabled: Boolean) {
         sessions[tab.id]?.settings?.useTrackingProtection = enabled
     }
@@ -133,6 +215,8 @@ class SessionHost(
         val kind = kinds.remove(tabId)
         titles.remove(tabId)
         forwardKnown.remove(tabId)
+        mediaSessions.remove(tabId)
+        mediaArtwork.remove(tabId)
         synchronized(pendingAuth) { pendingAuth.remove(tabId) }?.let { (prompt, result) ->
             result.complete(prompt.dismiss())
         }
@@ -304,6 +388,79 @@ class SessionHost(
             }
             // Every other prompt type keeps the interface default
             // (dismiss) — recorded in PROGRAM-RECORD.md.
+        }
+        session.mediaSessionDelegate = object : MediaSession.Delegate {
+            // Background playback (1.1.0). The delegate reports
+            // the page's media session as the ENGINE sees it;
+            // the host translates and keeps the live MediaSession
+            // handle for the media layer's control calls. No
+            // state is invented here — an event the engine never
+            // sends simply never happens.
+            override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
+                mediaSessions[tabId] = mediaSession
+                events(TabHostEvent.MediaActivated(tabId))
+            }
+
+            override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
+                mediaSessions.remove(tabId)
+                mediaArtwork.remove(tabId)
+                events(TabHostEvent.MediaDeactivated(tabId))
+            }
+
+            override fun onMetadata(
+                session: GeckoSession,
+                mediaSession: MediaSession,
+                metadata: MediaSession.Metadata,
+            ) {
+                // Artwork is page-provided or absent — the stash
+                // is replaced wholesale so a stale image can
+                // never outlive the track it belonged to.
+                val artwork = metadata.artwork
+                if (artwork != null) {
+                    mediaArtwork[tabId] = artwork
+                } else {
+                    mediaArtwork.remove(tabId)
+                }
+                events(
+                    TabHostEvent.MediaMetadataChanged(
+                        tabId,
+                        metadata.title ?: "",
+                        metadata.artist ?: "",
+                        metadata.album ?: "",
+                    ),
+                )
+            }
+
+            override fun onFeatures(session: GeckoSession, mediaSession: MediaSession, features: Long) {
+                events(TabHostEvent.MediaFeaturesChanged(tabId, features))
+            }
+
+            override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
+                events(TabHostEvent.MediaPlayback(tabId, playing = true))
+            }
+
+            override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
+                events(TabHostEvent.MediaPlayback(tabId, playing = false))
+            }
+
+            override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
+                events(TabHostEvent.MediaPlayback(tabId, playing = false))
+            }
+
+            override fun onPositionState(
+                session: GeckoSession,
+                mediaSession: MediaSession,
+                positionState: MediaSession.PositionState,
+            ) {
+                events(
+                    TabHostEvent.MediaPositionChanged(
+                        tabId,
+                        positionState.position,
+                        positionState.duration,
+                        positionState.playbackRate,
+                    ),
+                )
+            }
         }
     }
 

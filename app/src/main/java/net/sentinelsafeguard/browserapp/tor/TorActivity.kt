@@ -374,6 +374,20 @@ class TorActivity : ComponentActivity() {
                 applyFullScreen(event.fullScreen)
             }
             is TabHostEvent.AuthRequested -> authState.value = event.challenge
+            // Media events (1.1.0): background playback and its
+            // foreground service are a MAIN-process surface in
+            // this release (the service, its media session and
+            // the focus contract all live there). Tor space does
+            // not consume them; while Tor is up, the Tor keeper's
+            // own foreground service already holds the app at
+            // foreground-service importance. Recorded in
+            // PROGRAM-RECORD.md (1.1.0 gaps).
+            is TabHostEvent.MediaActivated -> Unit
+            is TabHostEvent.MediaDeactivated -> Unit
+            is TabHostEvent.MediaPlayback -> Unit
+            is TabHostEvent.MediaMetadataChanged -> Unit
+            is TabHostEvent.MediaFeaturesChanged -> Unit
+            is TabHostEvent.MediaPositionChanged -> Unit
         }
     }
 

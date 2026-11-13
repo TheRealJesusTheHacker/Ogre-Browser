@@ -60,6 +60,34 @@ class StringsParityTest {
     }
 
     @Test
+    fun backgroundPlaybackAndCompatCopyDiscloseTheirBounds() {
+        // 1.1.0: the background-playback copy must state the
+        // service's boundary (runs only while media is active)
+        // in both locales — a service that "keeps the browser
+        // alive" without its bounds stated would read as an
+        // always-on service, which it is not. The compat entry
+        // must name the behavior it answers (the app-store
+        // bounce), not just the site.
+        val en = parseStrings(File(resDir(), "values/strings.xml"))
+        val es = parseStrings(File(resDir(), "values-es/strings.xml"))
+        assertTrue(
+            en.getValue("settings_background_playback_body")
+                .contains("never runs when nothing has played"),
+        )
+        assertTrue(
+            es.getValue("settings_background_playback_body")
+                .contains("Nunca funciona cuando no se ha reproducido nada"),
+        )
+        assertTrue(
+            en.getValue("settings_site_compat_music").contains("app-store page"),
+        )
+        assertTrue(
+            es.getValue("settings_site_compat_music")
+                .contains("tienda de aplicaciones"),
+        )
+    }
+
+    @Test
     fun placeholdersMatchAcrossLocales() {
         val en = parseStrings(File(resDir(), "values/strings.xml"))
         val es = parseStrings(File(resDir(), "values-es/strings.xml"))

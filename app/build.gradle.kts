@@ -111,8 +111,21 @@ android {
         // (ui/Omnibox.kt + ui/ChromeLogic.kt carry the root-cause
         // record), and the home surface gained its search field
         // and quick actions. No engine/privacy/Tor changes.
-        versionCode = 3
-        versionName = "1.0.1"
+        // 1.1.0 (2026-11-13, owner's first real-web test):
+        // background media playback — GeckoView's media session
+        // wired to a mediaPlayback foreground service + the
+        // framework media session (lock-screen controls), so
+        // media keeps playing with the screen off; an audio-focus
+        // contract forwarded into the engine; a Background
+        // playback setting (default on) that is honest about the
+        // service's bounds. Plus per-site settings: desktop site
+        // and tracking protection are saved per site (normal tabs
+        // only), shown with their source in the site panel, and
+        // a disclosed built-in compatibility rule gives
+        // music.youtube.com the desktop site by default (the
+        // evidence is in PROGRAM-RECORD.md).
+        versionCode = 4
+        versionName = "1.1.0"
 
         // GeckoView ships every ABI in one AAR; the owner's device
         // class is arm64-v8a, so the APK carries only that ABI's
