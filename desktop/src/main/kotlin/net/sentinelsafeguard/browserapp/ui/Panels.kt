@@ -532,7 +532,7 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.0.0"),
+            Strings.fmt("dt_about_version", "1.0.1"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )
@@ -540,6 +540,9 @@ private fun AboutPanel(controller: BrowserController) {
     Spacer(Modifier.height(8.dp))
     AboutRow(Strings.fmt("dt_about_engine", "152.0.7977.83", "152.0.6"))
     AboutRow(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size)))
+    AboutRow(Strings.get("dt_about_no_etp"))
+    AboutRow(Strings.get("dt_about_find_count"))
+    AboutRow(Strings.get("dt_about_no_background_media"))
     AboutRow(Strings.get("dt_cookies_note"))
     AboutRow(Strings.get("dt_https_note"))
     AboutRow(Strings.fmt("dt_about_tor", "0.4.9.16"))

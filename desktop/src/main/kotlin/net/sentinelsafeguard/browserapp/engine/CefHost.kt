@@ -102,6 +102,24 @@ class CefHost(
 
     private val browsers = ConcurrentHashMap<String, CefBrowser>()
     private val browserTabs = ConcurrentHashMap<CefBrowser, String>()
+
+    /** Fallback identity map keyed by the CEF browser identifier
+     *  (assigned at onAfterCreated; createBrowser's return value
+     *  still reports -1). The object map above is the primary
+     *  lookup — the standalone-JCEF probe of 2026-11-14 proved
+     *  callbacks receive the identical CefBrowser object — but a
+     *  miss here must never become a fail-open for blocking:
+     *  see [tabIdFor] and the ResourceHandler. */
+    private val browserTabsById = ConcurrentHashMap<Int, String>()
+
+    /** Resolves a callback's browser to its tab, by object first
+     *  and by CEF identifier second. Null = unattributed. */
+    private fun tabIdFor(browser: CefBrowser): String? {
+        browserTabs[browser]?.let { return it }
+        val id = runCatching { browser.identifier }.getOrNull() ?: return null
+        if (id < 0) return null
+        return browserTabsById[id]
+    }
     private val tabKinds = ConcurrentHashMap<String, TabKind>()
     private val privateContexts = ConcurrentHashMap<String, CefRequestContext>()
     private val downloadCallbacks = ConcurrentHashMap<Int, CefDownloadItemCallback>()
@@ -110,6 +128,14 @@ class CefHost(
     private var torContext: CefRequestContext? = null
 
     val isReady: Boolean get() = client != null
+
+    companion object {
+        /** Bucket tab id for blocked requests whose browser
+         *  could not be attributed to a tab. Blocking fails
+         *  CLOSED under this bucket instead of letting a listed
+         *  domain through on an identity miss. */
+        const val UNATTRIBUTED_TAB = "__unattributed"
+    }
 
     // -- lifecycle -----------------------------------------------------------
 
@@ -161,6 +187,8 @@ class CefHost(
             runCatching { browser.close(true) }
             browsers.remove(tabId)
             browserTabs.remove(browser)
+            runCatching { browser.identifier }.getOrNull()
+                ?.let { browserTabsById.remove(it) }
         }
         privateContexts.values.forEach { runCatching { it.dispose() } }
         privateContexts.clear()
@@ -180,7 +208,7 @@ class CefHost(
         val context: CefRequestContext? = when (kind) {
             TabKind.NORMAL -> null
             TabKind.PRIVATE -> privateContexts.computeIfAbsent(tabId) {
-                CefRequestContext.createContext(object : CefRequestContextHandlerAdapter() {})
+                CefRequestContext.createContext(ContextResourceHandler())
             }
             TabKind.TOR -> torContext ?: return null
         }
@@ -214,6 +242,8 @@ class CefHost(
     fun closeBrowser(tabId: String) {
         val browser = browsers.remove(tabId) ?: return
         browserTabs.remove(browser)
+        runCatching { browser.identifier }.getOrNull()
+            ?.let { browserTabsById.remove(it) }
         tabKinds.remove(tabId)
         runCatching { browser.close(true) }
         privateContexts.remove(tabId)?.let { runCatching { it.dispose() } }
@@ -241,7 +271,7 @@ class CefHost(
 
     override fun createTorContext(proxy: TorProxy): Pair<CefRequestContext?, String?> {
         val context = runCatching {
-            CefRequestContext.createContext(object : CefRequestContextHandlerAdapter() {})
+            CefRequestContext.createContext(ContextResourceHandler())
         }.getOrNull() ?: return null to "engine returned no request context"
         // The proxy preference is applied NOW, before any browser
         // can be created on this context — a Tor browser on it can
@@ -286,11 +316,99 @@ class CefHost(
         // CefContextMenuHandler is added — none is.
     }
 
+    /** The blocking decision, shared by the navigation hook and
+     *  the resource hook. Decided from the REQUEST URL against
+     *  the bundled blocklist ONLY — tab identity is used solely
+     *  to attribute the count and to honor that tab's per-site
+     *  protection choice. An identity miss FAILS CLOSED for a
+     *  listed domain: the block stands and the count lands in
+     *  the unattributed bucket (the controller's protection
+     *  lookup defaults to ON for an unknown tab). Returns the
+     *  tab id to count under when the request must be blocked,
+     *  or null when it may proceed. */
+    private fun blockedCountTab(
+        browser: CefBrowser, url: String?, topLevelNavigation: Boolean = false,
+    ): String? {
+        val host = UrlLogic.hostOf(url ?: "")
+        if (host.isEmpty()) return null
+        if (!Blocklist.isBlocked(host)) return null
+        // A TOP-LEVEL navigation to the user's own machine or
+        // LAN is never a tracker load, even when the address
+        // appears in the list: the bundled list carries 167 IP
+        // literals, among them 127.0.0.1 / 0.0.0.0 / 0.0.0.1 —
+        // uBlock rules aimed at requests pages make TO such
+        // addresses (beacons, local miners), not at the user
+        // opening their own local server. Without this, the
+        // F2 navigation blocking made every local/LAN page
+        // unloadable (proven in the 1.0.1 gate: the local test
+        // page itself was the one "blocked" request per load).
+        // The exemption is ONLY for the top-level navigation:
+        // subresource and sub-frame requests to a listed local
+        // address are still blocked, and top-level navigations
+        // to listed PUBLIC addresses (domains and IPs) are
+        // still blocked. Mirrors HttpsPolicy's standing
+        // loopback exemption in this codebase.
+        if (topLevelNavigation && isLocalAddress(host)) return null
+        val tabId = tabIdFor(browser) ?: UNATTRIBUTED_TAB
+        if (!events.isProtectionOn(tabId)) return null
+        return tabId
+    }
+
+    /** Loopback / private / link-local / unique-local hosts:
+     *  localhost, 0.0.0.0/8, 127/8, 10/8, 172.16/12, 192.168/16,
+     *  169.254/16, ::1, fe80::/10, fc00::/7. */
+    private fun isLocalAddress(hostRaw: String): Boolean {
+        val host = hostRaw.trim().trim('[', ']').lowercase()
+        if (host == "localhost" || host.endsWith(".localhost")) return true
+        if (host.contains(':')) {
+            return host == "::1" || host.startsWith("fe8") || host.startsWith("fe9") ||
+                host.startsWith("fea") || host.startsWith("feb") ||
+                host.startsWith("fc") || host.startsWith("fd")
+        }
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        val nums = parts.map { it.toIntOrNull() ?: return false }
+        if (nums.any { it !in 0..255 }) return false
+        return when (nums[0]) {
+            0, 10, 127 -> true
+            172 -> nums[1] in 16..31
+            192 -> nums[1] == 168
+            169 -> nums[1] == 254
+            else -> false
+        }
+    }
+
+    /** Request-context handler given to every custom context
+     *  (Private tabs, the Tor context): returns the SAME resource
+     *  handler the client returns, so subresource blocking does
+     *  not depend on CEF's client-vs-context fallback order for
+     *  context-bound browsers. (The 2026-11-14 probe proved the
+     *  client handler does dispatch for custom contexts too —
+     *  this makes the wiring explicit rather than incidental.) */
+    private inner class ContextResourceHandler : CefRequestContextHandlerAdapter() {
+        override fun getResourceRequestHandler(
+            browser: CefBrowser, frame: CefFrame, request: CefRequest,
+            isNavigation: Boolean, isDownload: Boolean, requestInitiator: String?,
+            disableDefaultHandling: BoolRef?,
+        ): CefResourceRequestHandler = ResourceHandler()
+    }
+
     private inner class RequestHandler : CefRequestHandlerAdapter() {
         override fun onBeforeBrowse(
             browser: CefBrowser, frame: CefFrame, request: CefRequest,
             userGesture: Boolean, isRedirect: Boolean,
         ): Boolean {
+            // Listed domains are cancelled before they load —
+            // main-frame and sub-frame NAVIGATIONS included
+            // (F2: the About/README promise has no navigation
+            // exception). Counting here is exclusive with the
+            // resource hook for the same navigation: cancelling
+            // here pre-empts the resource load entirely.
+            blockedCountTab(browser, request.url, topLevelNavigation = frame.isMain)
+                ?.let { countTab ->
+                    events.onRequestBlocked(countTab)
+                    return true
+                }
             if (frame.isMain && request.method == "GET") {
                 val upgraded = HttpsPolicy.upgradedUrl(request.url ?: "")
                 if (upgraded != null) {
@@ -315,7 +433,7 @@ class CefHost(
             host: String, port: Int, realm: String, scheme: String,
             callback: CefAuthCallback,
         ): Boolean {
-            val tabId = browserTabs[browser] ?: return false
+            val tabId = tabIdFor(browser) ?: return false
             if (isProxy) return false
             events.onAuth(tabId, host, realm, callback)
             return true
@@ -342,16 +460,32 @@ class CefHost(
         override fun onBeforeResourceLoad(
             browser: CefBrowser, frame: CefFrame, request: CefRequest,
         ): Boolean {
-            if (frame.isMain) return false
-            val tabId = browserTabs[browser] ?: return false
-            if (!events.isProtectionOn(tabId)) return false
-            val host = UrlLogic.hostOf(request.url ?: "")
-            if (host.isEmpty()) return false
-            if (Blocklist.isBlocked(host)) {
-                events.onRequestBlocked(tabId)
-                return true
-            }
-            return false
+            // ROOT CAUSE of the 1.0.0 dead blocking (proven
+            // 2026-11-14 with a standalone JCEF probe on the
+            // shipped jars): the old guard `if (frame.isMain)
+            // return false` exempted nearly everything. In CEF,
+            // `frame` here is the DOCUMENT frame that owns the
+            // request, not the request's own frame type — every
+            // subresource of a normal page (RT_SCRIPT, RT_IMAGE,
+            // RT_FAVICON, …) arrives with frame.isMain == true.
+            // The probe recorded the tracker subresources of a
+            // top-level page reaching this method with isMain=true
+            // and resource types RT_SCRIPT/RT_IMAGE, so the guard
+            // returned "allow" before the blocklist was ever
+            // consulted; only requests inside sub-frames ever
+            // reached the check. There is therefore NO frame
+            // exemption here at all: the decision is the URL
+            // against the blocklist (see blockedCountTab), for
+            // subresources and — as a backstop to onBeforeBrowse —
+            // for navigations (RT_MAIN_FRAME / RT_SUB_FRAME).
+            val topLevel = request.resourceType ==
+                CefRequest.ResourceType.RT_MAIN_FRAME ||
+                request.resourceType ==
+                CefRequest.ResourceType.RT_NAVIGATION_PRELOAD_MAIN_FRAME
+            val countTab = blockedCountTab(browser, request.url, topLevelNavigation = topLevel)
+                ?: return false
+            events.onRequestBlocked(countTab)
+            return true
         }
     }
 
@@ -369,7 +503,7 @@ class CefHost(
         ): Boolean = allowed(browser, cookie)
 
         private fun allowed(browser: CefBrowser, cookie: CefCookie): Boolean {
-            val tabId = browserTabs[browser] ?: return true
+            val tabId = tabIdFor(browser) ?: return true
             val pageHost = UrlLogic.hostOf(browser.url ?: "")
             val domain = cookie.domain.trim().trimStart('.').lowercase()
             if (domain.isEmpty() || pageHost.isEmpty()) return true
@@ -382,15 +516,26 @@ class CefHost(
         override fun onBeforePopup(
             browser: CefBrowser, frame: CefFrame, targetUrl: String, targetFrameName: String,
         ): Boolean {
-            val tabId = browserTabs[browser] ?: return false
+            val tabId = tabIdFor(browser) ?: return false
             // New-window requests become new tabs of the same kind —
             // never dropped, never a bare OS window.
             events.onPopup(tabId, targetUrl)
             return true
         }
 
+        override fun onAfterCreated(browser: CefBrowser) {
+            // The CEF identifier exists only from here on; record
+            // it as the fallback identity for tabIdFor.
+            val tabId = browserTabs[browser] ?: return
+            runCatching { browser.identifier }.getOrNull()
+                ?.takeIf { it >= 0 }
+                ?.let { browserTabsById[it] = tabId }
+        }
+
         override fun onBeforeClose(browser: CefBrowser) {
             val tabId = browserTabs.remove(browser)
+            runCatching { browser.identifier }.getOrNull()
+                ?.let { browserTabsById.remove(it) }
             if (tabId != null) {
                 browsers.remove(tabId)
                 tabKinds.remove(tabId)
@@ -402,7 +547,7 @@ class CefHost(
         override fun onLoadingStateChange(
             browser: CefBrowser, isLoading: Boolean, canGoBack: Boolean, canGoForward: Boolean,
         ) {
-            val tabId = browserTabs[browser] ?: return
+            val tabId = tabIdFor(browser) ?: return
             events.onTabLoading(tabId, isLoading, canGoBack, canGoForward)
         }
 
@@ -411,13 +556,13 @@ class CefHost(
             transitionType: CefRequest.TransitionType,
         ) {
             if (!frame.isMain) return
-            val tabId = browserTabs[browser] ?: return
+            val tabId = tabIdFor(browser) ?: return
             events.onTabLoadStart(tabId)
         }
 
         override fun onLoadEnd(browser: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
             if (!frame.isMain) return
-            val tabId = browserTabs[browser] ?: return
+            val tabId = tabIdFor(browser) ?: return
             events.onTabLoadEnd(tabId)
         }
 
@@ -434,7 +579,7 @@ class CefHost(
             // ERR_ABORTED is our own cancellations (HTTPS upgrades,
             // blocked navigations, user stops) — not an error.
             if (errorCode == CefLoadHandler.ErrorCode.ERR_ABORTED) return
-            val tabId = browserTabs[browser] ?: return
+            val tabId = tabIdFor(browser) ?: return
             events.onTabError(tabId, "$errorText ($errorCode)")
         }
     }
@@ -442,17 +587,17 @@ class CefHost(
     private inner class DisplayHandler : CefDisplayHandlerAdapter() {
         override fun onAddressChange(browser: CefBrowser, frame: CefFrame, url: String) {
             if (!frame.isMain) return
-            val tabId = browserTabs[browser] ?: return
+            val tabId = tabIdFor(browser) ?: return
             events.onTabUrl(tabId, url)
         }
 
         override fun onTitleChange(browser: CefBrowser, title: String) {
-            val tabId = browserTabs[browser] ?: return
+            val tabId = tabIdFor(browser) ?: return
             events.onTabTitle(tabId, title)
         }
 
         override fun onStatusMessage(browser: CefBrowser, value: String) {
-            val tabId = browserTabs[browser] ?: return
+            val tabId = tabIdFor(browser) ?: return
             events.onTabStatus(tabId, value)
         }
     }
@@ -462,7 +607,7 @@ class CefHost(
             browser: CefBrowser, downloadItem: CefDownloadItem,
             suggestedName: String, callback: CefBeforeDownloadCallback,
         ): Boolean {
-            val tabId = browserTabs[browser] ?: return false
+            val tabId = tabIdFor(browser) ?: return false
             val target = events.prepareDownload(
                 tabId, downloadItem.url ?: "", suggestedName, downloadItem.id,
             ) ?: return false
@@ -502,7 +647,7 @@ class CefHost(
             val ctrl = event.modifiers and 0x04 != 0
             if (!ctrl) return false
             val shift = event.modifiers and 0x02 != 0
-            val tabId = browserTabs[browser] ?: return false
+            val tabId = tabIdFor(browser) ?: return false
             val action = when (event.windows_key_code) {
                 0x54 -> if (shift) ShortcutAction.REOPEN_CLOSED else ShortcutAction.NEW_TAB // T
                 0x57 -> ShortcutAction.CLOSE_TAB // W
