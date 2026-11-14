@@ -32,3 +32,13 @@
 -dontwarn org.tukaani.xz.**
 -dontwarn sun.lwawt.**
 -dontwarn sun.lwawt.macosx.**
+
+# Member-level fallout of the same optional bridges (CI run 2): the
+# JOGL JavaFX/SWT canvas classes call inherited members of the absent
+# superclasses above, and commons-compress's pack200 code references
+# the absent ASM classes. Neither path is loaded by the AWT/JCEF
+# embedding this app uses.
+-dontwarn com.jogamp.newt.javafx.**
+-dontwarn com.jogamp.newt.swt.**
+-dontwarn com.jogamp.opengl.swt.**
+-dontwarn org.apache.commons.compress.harmony.pack200.**
