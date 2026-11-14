@@ -32,10 +32,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
+      # No android-actions/setup-android: v3 still tries to install
+      # the legacy "tools" package Google removed from the SDK
+      # repository, which fails the job (run 43567631016, 2026-11-14).
+      # The ubuntu runner image already ships cmdline-tools; drive
+      # sdkmanager directly instead.
       - name: Install SDK components
-        run: sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+        run: |
+          SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Assemble release (unsigned)
         run: ./gradlew assembleRelease --max-workers=2
