@@ -41,6 +41,28 @@ import java.util.concurrent.atomic.AtomicReference
 // died on the executor thread and Tor never started —
 // fail-closed, but never connected.
 //
+// Thread discipline (1.2.2): step 3 has a SIBLING requirement.
+// GeckoPreferenceController.setGeckoPrefs asserts a Handler
+// thread (ThreadUtils.assertOnHandlerThread — bytecode-verified
+// in the shipped GeckoView 160 classes.jar, as is the same
+// assert inside WebExtensionController.ensureBuiltIn): started
+// from the executor thread it throws IllegalThreadStateException
+// ("Must be ran on a thread with a Handler!"). The owner's
+// 1.2.1 retest is the device proof: create (step 2) PASSED —
+// the failure card moved exactly one stage later, to PREFS,
+// "prefs batch could not start". So EVERY Handler-bound
+// GeckoView start in this process — the prefs batch AND the
+// extension install (ensureBuiltIn, which 1.2.1 never reached:
+// it sat bare and uncaught behind the prefs failure, one fix
+// away from hanging the space in STARTING with no card at all)
+// — starts through startOnMainThread below, the same
+// MainThreadDispatcher discipline as create. The rest of the
+// chain was audited call by call against the same bytecode
+// (PROGRAM-RECORD 1.2.2): the storage wipe returns void and
+// asserts nothing; GeckoSession's constructor/open assert
+// nothing and are only ever called from the UI thread here;
+// the SOCKS probe is a raw socket. No third ambush remains.
+//
 // GeckoPreferenceController is runtime-global INSIDE a process;
 // this process hosts only Tor sessions, so pinning its proxy prefs
 // cannot leak into normal/private browsing (separate process,
@@ -102,6 +124,39 @@ object TorRuntime {
             }
             GeckoRuntime.create(appContext, SharedRuntimeSettings.build(args))
         }
+
+    /** 1.2.2: the ONLY route by which a Handler-bound GeckoView
+     *  call is STARTED in this process (the prefs batch in
+     *  applyProxyPrefs; the extension install in
+     *  installExtensions). GeckoView's Handler-asserting entry
+     *  points (setGeckoPrefs, ensureBuiltIn — bytecode-verified)
+     *  throw IllegalThreadStateException from a thread with no
+     *  Handler, and the setup sequence runs on TorActivity's
+     *  Handler-less executor — so the start hops to the main
+     *  thread (which has a Handler) through the same dispatcher
+     *  as runtime creation, and any exception the start throws
+     *  there reaches the caller verbatim: the PREFS "could not
+     *  start" capture depends on seeing the real class + message.
+     *  Only the START hops — applyProxyPrefs still awaits its
+     *  latch on the executor, so the fail-closed ordering
+     *  (no session before prefsApplied) is untouched. Pinned in
+     *  TorHandlerBoundStartTest. */
+    private fun <T> startOnMainThread(block: () -> T): T = mainDispatcher.runOnMain(block)
+
+    /** Starts the bundled-extension install on the main thread.
+     *  WebExtensionController.ensureBuiltIn asserts a Handler
+     *  thread exactly like setGeckoPrefs (bytecode-verified);
+     *  called bare from this executor thread it would throw out
+     *  of createBlocking UNCAUGHT — no failure card, the space
+     *  stuck in STARTING. In 1.2.1 the prefs failure stood in
+     *  front of this call and it was never reached on device;
+     *  1.2.2 removes the ambush by routing the start through
+     *  startOnMainThread, same as the prefs batch. The install
+     *  itself only starts the async ensureBuiltIn and registers
+     *  its consumers — it never blocks the main thread. */
+    private fun installExtensions(rt: GeckoRuntime) {
+        startOnMainThread { installer.install(rt) }
+    }
 
     /** The exact pref set pinning this runtime to the Tor SOCKS
      *  proxy. network.trr.mode=5 disables DNS-over-HTTPS in this
@@ -175,7 +230,7 @@ object TorRuntime {
                 prefsApplied = true
                 lastFailure = null
                 honorPendingWipe(context, existing)
-                installer.install(existing)
+                installExtensions(existing)
                 return existing
             }
             if (socksPort <= 0) {
@@ -241,7 +296,7 @@ object TorRuntime {
             prefsApplied = true
             lastFailure = null
             honorPendingWipe(context, created)
-            installer.install(created)
+            installExtensions(created)
             return created
         }
     }
@@ -255,30 +310,48 @@ object TorRuntime {
         val latch = CountDownLatch(1)
         val outcome = AtomicReference<PrefsOutcome?>(null)
         runCatching {
-            GeckoPreferenceController.setGeckoPrefs(proxyPrefs(torProxy)).accept(
-                { map ->
-                    // Map<String, Boolean>: per-pref success flags.
-                    if (map != null && map.values.all { it }) {
-                        outcome.set(PrefsOutcome(true, ""))
-                    } else {
-                        val refused = map?.filterValues { !it }?.keys
-                            ?.joinToString(", ") ?: "null result map"
+            // 1.2.2: the batch START (setGeckoPrefs + registering
+            // the result consumers) runs on the main thread via
+            // startOnMainThread — setGeckoPrefs asserts a Handler
+            // thread and this method runs on TorActivity's
+            // Handler-less executor; in 1.2.1 the direct start
+            // threw IllegalThreadStateException ("Must be ran on
+            // a thread with a Handler!") and landed in the
+            // onFailure capture below as "could not start" — that
+            // capture is kept verbatim: a start exception on the
+            // main thread still reaches it unchanged. The
+            // consumers run on the main thread (the result's
+            // dispatcher binds at construction, now on main) and
+            // count the latch down; the AWAIT stays here on the
+            // executor, so nothing about the ordering changes:
+            // createBlocking still returns only after the batch
+            // has answered, and get() still gates on prefsApplied.
+            startOnMainThread {
+                GeckoPreferenceController.setGeckoPrefs(proxyPrefs(torProxy)).accept(
+                    { map ->
+                        // Map<String, Boolean>: per-pref success flags.
+                        if (map != null && map.values.all { it }) {
+                            outcome.set(PrefsOutcome(true, ""))
+                        } else {
+                            val refused = map?.filterValues { !it }?.keys
+                                ?.joinToString(", ") ?: "null result map"
+                            outcome.set(
+                                PrefsOutcome(false, "prefs refused by engine: $refused"),
+                            )
+                        }
+                        latch.countDown()
+                    },
+                    { throwable ->
                         outcome.set(
-                            PrefsOutcome(false, "prefs refused by engine: $refused"),
+                            PrefsOutcome(
+                                false,
+                                "prefs batch failed: ${throwable?.javaClass?.simpleName}: ${throwable?.message}",
+                            ),
                         )
-                    }
-                    latch.countDown()
-                },
-                { throwable ->
-                    outcome.set(
-                        PrefsOutcome(
-                            false,
-                            "prefs batch failed: ${throwable?.javaClass?.simpleName}: ${throwable?.message}",
-                        ),
-                    )
-                    latch.countDown()
-                },
-            )
+                        latch.countDown()
+                    },
+                )
+            }
         }.onFailure { throwable ->
             return PrefsOutcome(
                 false,
