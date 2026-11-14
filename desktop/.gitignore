@@ -1,0 +1,8 @@
+# Desktop build outputs and the fetched Tor expert bundle.
+# The bundle is NOT committed: fetchTorBundle downloads it from
+# dist.torproject.org and verifies it against the sha256 pinned
+# in build.gradle.kts (the Tor Project's published sum) before
+# anything is extracted from it.
+build/
+.gradle/
+tools/*.tar.gz

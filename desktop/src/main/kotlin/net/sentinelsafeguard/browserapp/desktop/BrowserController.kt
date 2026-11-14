@@ -1,0 +1,625 @@
+package net.sentinelsafeguard.browserapp.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import net.sentinelsafeguard.browserapp.data.BookmarksStore
+import net.sentinelsafeguard.browserapp.data.DownloadProgress
+import net.sentinelsafeguard.browserapp.data.DownloadRecord
+import net.sentinelsafeguard.browserapp.data.DownloadState
+import net.sentinelsafeguard.browserapp.data.DownloadsStore
+import net.sentinelsafeguard.browserapp.data.HistoryStore
+import net.sentinelsafeguard.browserapp.data.JsonFile
+import net.sentinelsafeguard.browserapp.data.SettingsStore
+import net.sentinelsafeguard.browserapp.data.SitePolicy
+import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
+import net.sentinelsafeguard.browserapp.engine.Blocklist
+import net.sentinelsafeguard.browserapp.engine.CefHost
+import net.sentinelsafeguard.browserapp.engine.CefHostEvents
+import net.sentinelsafeguard.browserapp.engine.ShortcutAction
+import net.sentinelsafeguard.browserapp.tabs.NavTarget
+import net.sentinelsafeguard.browserapp.tabs.PrivacyRules
+import net.sentinelsafeguard.browserapp.tabs.ShieldCounts
+import net.sentinelsafeguard.browserapp.tabs.TabKind
+import net.sentinelsafeguard.browserapp.tabs.TabState
+import net.sentinelsafeguard.browserapp.tabs.TabStore
+import net.sentinelsafeguard.browserapp.tabs.UrlLogic
+import net.sentinelsafeguard.browserapp.tor.DesktopTorManager
+import org.cef.callback.CefAuthCallback
+import java.io.File
+import javax.swing.SwingUtilities
+
+// ---------------------------------------------------------------------------
+// The desktop browser's controller: owns the shared stores and tab
+// model (the same classes the Android app runs), the engine host,
+// and the Tor manager, and exposes Compose state to the chrome.
+// All tab-model mutations happen on the AWT event thread (the
+// Compose UI thread); engine callbacks are funneled there.
+// ---------------------------------------------------------------------------
+
+enum class Panel {
+    NONE, BOOKMARKS, HISTORY, DOWNLOADS, SETTINGS, ABOUT, SHIELDS, TOR, CONNECTIONS,
+}
+
+data class TabUiState(
+    var error: String? = null,
+    var findOpen: Boolean = false,
+    var findQuery: String = "",
+    var zoomLevel: Double = 0.0,
+    /** Session-only protection choice for private/Tor tabs
+     *  (normal tabs persist theirs per site, like the phone). */
+    var protectionOverride: Boolean? = null,
+)
+
+data class AuthRequest(
+    val tabId: String,
+    val host: String,
+    val realm: String,
+    val callback: CefAuthCallback,
+)
+
+class BrowserController(val dirs: DataDirs) : CefHostEvents {
+
+    // -- shared stores (the Android app's own classes) ------------------------
+    val bookmarks = BookmarksStore(JsonFile(File(dirs.storesDir, "bookmarks.json")))
+    val history = HistoryStore(JsonFile(File(dirs.storesDir, "history.json")))
+    val downloads = DownloadsStore(JsonFile(File(dirs.storesDir, "downloads.json")))
+    val settings = SettingsStore(JsonFile(File(dirs.storesDir, "settings.json")))
+    val siteSettings = SiteSettingsStore(JsonFile(File(dirs.storesDir, "sites.json")))
+    val desktopSettings = DesktopSettings(JsonFile(File(dirs.storesDir, "desktop.json")))
+
+    val tabStore = TabStore()
+    val shields = ShieldCounts()
+
+    val host = CefHost(dirs, this)
+    val tor = DesktopTorManager(dirs, host) { onTorTransportLost() }
+
+    // -- Compose-visible state -------------------------------------------------
+    var panel by mutableStateOf(Panel.NONE)
+    var tabsTick by mutableIntStateOf(0)
+        private set
+    val tabUi = mutableStateMapOf<String, TabUiState>()
+    var pendingAuth by mutableStateOf<AuthRequest?>(null)
+    var statusText by mutableStateOf("")
+    var addressFocusTick by mutableIntStateOf(0)
+        private set
+    var toastTick by mutableIntStateOf(0)
+        private set
+    var toastText by mutableStateOf("")
+        private set
+
+    private var pendingTorTab = false
+    private val pendingLoads = mutableMapOf<String, String>()
+
+    init {
+        // Consume a clear-data cache wipe before the engine can
+        // start (the clear-data copy promises exactly this).
+        if (desktopSettings.cacheWipePending) {
+            File(dirs.cefRoot, "cache").deleteRecursively()
+            desktopSettings.cacheWipePending = false
+        }
+        tabStore.open(TabKind.NORMAL)
+        bump()
+    }
+
+    val selectedTab: TabState?
+        get() {
+            @Suppress("UNUSED_EXPRESSION") tabsTick
+            return tabStore.selected
+        }
+
+    fun tabsSnapshot(): List<TabState> {
+        @Suppress("UNUSED_EXPRESSION") tabsTick
+        return tabStore.tabs
+    }
+
+    fun uiFor(tabId: String): TabUiState = tabUi.getOrPut(tabId) { TabUiState() }
+
+    private fun bump() {
+        tabsTick++
+    }
+
+    private fun toast(text: String) {
+        toastText = text
+        toastTick++
+    }
+
+    // -- tab actions -------------------------------------------------------------
+
+    fun newTab(kind: TabKind, url: String = ""): TabState? {
+        if (kind == TabKind.TOR && !tor.ready) {
+            // The shared tab store refuses Tor tabs until the
+            // transport is ready (the family's rule). Starting Tor
+            // is the real action behind the button: the tab opens
+            // itself the moment READY lands (syncTorGate).
+            pendingTorTab = true
+            tor.start()
+            panel = Panel.TOR
+            return null
+        }
+        val tab = tabStore.open(kind, url) ?: return null
+        bump()
+        panel = Panel.NONE
+        if (url.isNotBlank()) load(tab, url)
+        return tab
+    }
+
+    fun closeTab(id: String) {
+        host.closeBrowser(id)
+        shields.forgetTab(id)
+        tabUi.remove(id)
+        pendingLoads.remove(id)
+        tabStore.close(id)
+        if (tabStore.tabs.isEmpty()) tabStore.open(TabKind.NORMAL)
+        bump()
+    }
+
+    fun closeAllEphemeral() {
+        val closing = tabStore.closeAllEphemeral()
+        closing.forEach {
+            host.closeBrowser(it.id)
+            shields.forgetTab(it.id)
+            tabUi.remove(it.id)
+        }
+        if (tabStore.tabs.isEmpty()) tabStore.open(TabKind.NORMAL)
+        bump()
+    }
+
+    fun selectTab(id: String) {
+        if (tabStore.select(id)) {
+            bump()
+            panel = Panel.NONE
+            selectedTab?.let { ensureBrowser(it) }
+        }
+    }
+
+    fun reopenClosed() {
+        val tab = tabStore.reopenClosed() ?: return
+        bump()
+        panel = Panel.NONE
+        if (tab.url.isNotBlank()) load(tab, tab.url)
+    }
+
+    fun submitAddress(tab: TabState, raw: String) {
+        when (val target = UrlLogic.resolveInput(raw, settings.searchEngine.template)) {
+            is NavTarget.Url -> load(tab, target.url)
+            is NavTarget.Search -> load(tab, UrlLogic.searchUrl(settings.searchEngine.template, target.query))
+            NavTarget.None -> Unit
+        }
+    }
+
+    fun load(tab: TabState, url: String) {
+        tabStore.update(tab.id) { it.copy(url = url) }
+        bump()
+        if (tab.kind == TabKind.TOR && !tor.ready) {
+            // The URL is recorded on the tab; the browser is
+            // created when (and only when) the transport is READY
+            // — see ensureBrowser, the fail-closed gate.
+            if (tor.state.status == net.sentinelsafeguard.browserapp.tor.TorStatus.OFF) {
+                tor.start()
+            }
+            return
+        }
+        if (!host.isReady) {
+            pendingLoads[tab.id] = url
+            host.ensureStarted()
+            return
+        }
+        ensureBrowser(tab, url)
+    }
+
+    /** Creates the tab's browser if it has somewhere to go and the
+     *  engine + transport gates allow it. The TOR branch is the
+     *  fail-closed wall: no Tor context -> no browser -> no load. */
+    fun ensureBrowser(tab: TabState, urlOverride: String? = null) {
+        if (host.hasBrowser(tab.id)) {
+            val url = urlOverride ?: tab.url
+            val browser = host.browserFor(tab.id)!!
+            if (url.isNotBlank() && browser.url != url) browser.loadURL(url)
+            return
+        }
+        val url = urlOverride ?: tab.url
+        if (url.isBlank()) return
+        if (!host.isReady) {
+            pendingLoads[tab.id] = url
+            host.ensureStarted()
+            return
+        }
+        if (tab.kind == TabKind.TOR && !tor.ready) return
+        host.createBrowser(tab.id, tab.kind, url)
+        bump()
+    }
+
+    fun reload(tab: TabState) {
+        val browser = host.browserFor(tab.id)
+        if (browser != null) {
+            if (uiFor(tab.id).error != null) {
+                uiFor(tab.id).error = null
+                browser.loadURL(tab.url)
+            } else {
+                browser.reload()
+            }
+        } else if (tab.url.isNotBlank()) {
+            load(tab, tab.url)
+        }
+    }
+
+    fun stop(tab: TabState) {
+        host.browserFor(tab.id)?.stopLoad()
+    }
+
+    fun goBack(tab: TabState) {
+        host.browserFor(tab.id)?.goBack()
+    }
+
+    fun goForward(tab: TabState) {
+        host.browserFor(tab.id)?.goForward()
+    }
+
+    // -- bookmarks / protection ---------------------------------------------------
+
+    fun isBookmarked(tab: TabState): Boolean = bookmarks.contains(tab.url)
+
+    fun toggleBookmark(tab: TabState) {
+        if (tab.url.isBlank()) return
+        if (bookmarks.contains(tab.url)) {
+            bookmarks.remove(tab.url)
+        } else {
+            bookmarks.add(tab.kind, tab.url, tab.title, System.currentTimeMillis())
+        }
+        bump()
+    }
+
+    fun protectionOn(tab: TabState): Boolean {
+        uiFor(tab.id).protectionOverride?.let { return it }
+        val host = UrlLogic.hostOf(tab.url)
+        return SitePolicy.effectiveTrackingProtection(siteSettings.overrideFor(host))
+    }
+
+    fun protectionSource(tab: TabState): SitePolicy.Source {
+        if (uiFor(tab.id).protectionOverride != null) return SitePolicy.Source.USER
+        val host = UrlLogic.hostOf(tab.url)
+        return if (siteSettings.overrideFor(host)?.trackingProtection != null) {
+            SitePolicy.Source.USER
+        } else {
+            SitePolicy.Source.DEFAULT
+        }
+    }
+
+    fun setProtection(tab: TabState, on: Boolean) {
+        if (tab.kind == TabKind.NORMAL) {
+            val host = UrlLogic.hostOf(tab.url)
+            if (host.isNotBlank()) siteSettings.setTrackingProtection(host, on)
+        } else {
+            uiFor(tab.id).protectionOverride = on
+        }
+        bump()
+    }
+
+    // -- Tor gate -------------------------------------------------------------------
+
+    /** Called from the chrome whenever the Tor state changes:
+     *  keeps the shared tab store's transport gate in sync and
+     *  opens the pending Tor tab the moment READY lands. */
+    fun syncTorGate() {
+        val wasReady = tabStore.torTransportReady
+        tabStore.torTransportReady = tor.ready
+        if (tor.ready && !wasReady) {
+            if (pendingTorTab) {
+                pendingTorTab = false
+                tabStore.open(TabKind.TOR)?.let { bump() }
+            }
+            // A selected Tor tab with a recorded URL gets its
+            // browser now — and only now.
+            selectedTab?.takeIf { it.kind == TabKind.TOR }?.let { ensureBrowser(it) }
+        }
+        bump()
+    }
+
+    private fun onTorTransportLost() {
+        onEdt {
+            tabStore.torTransportReady = false
+            host.closeAllTorBrowsers()
+            bump()
+        }
+    }
+
+    fun startTor() {
+        tor.start()
+    }
+
+    fun stopTor() {
+        pendingTorTab = false
+        tor.stop()
+        tabStore.torTransportReady = false
+        host.closeAllTorBrowsers()
+        bump()
+    }
+
+    // -- clear data / shutdown --------------------------------------------------------
+
+    fun clearBrowsingData() {
+        history.clear()
+        host.clearGlobalCookies()
+        // Private and Tor tabs close with their storage (both are
+        // in-memory contexts — closing IS the wipe), and Tor stops.
+        stopTor()
+        closeAllEphemeral()
+        desktopSettings.cacheWipePending = true
+        toast(Strings.get("clear_data_done"))
+        bump()
+    }
+
+    fun shutdown() {
+        if (settings.clearOnExit) {
+            history.clear()
+            runCatching { host.clearGlobalCookies() }
+            desktopSettings.cacheWipePending = true
+        }
+        tor.shutdown()
+        host.disposeAll()
+    }
+
+    // -- CefHostEvents ------------------------------------------------------------------
+
+    override fun onEngineReady() {
+        val loads = pendingLoads.toMap()
+        pendingLoads.clear()
+        for ((tabId, url) in loads) {
+            tabStore.tabs.firstOrNull { it.id == tabId }?.let { ensureBrowser(it, url) }
+        }
+        bump()
+    }
+
+    override fun onTabUrl(tabId: String, url: String) {
+        onEdt {
+            tabStore.update(tabId) { if (it.url == url) it else it.copy(url = url) }
+            bump()
+        }
+    }
+
+    override fun onTabTitle(tabId: String, title: String) {
+        onEdt {
+            tabStore.update(tabId) { if (it.title == title) it else it.copy(title = title) }
+            recordHistory(tabId)
+            bump()
+        }
+    }
+
+    override fun onTabLoading(tabId: String, loading: Boolean, canGoBack: Boolean, canGoForward: Boolean) {
+        onEdt {
+            tabStore.update(tabId) {
+                it.copy(loading = loading, canGoBack = canGoBack, canGoForward = canGoForward)
+            }
+            bump()
+        }
+    }
+
+    override fun onTabLoadStart(tabId: String) {
+        onEdt {
+            uiFor(tabId).error = null
+            shields.reset(tabId)
+            bump()
+        }
+    }
+
+    override fun onTabLoadEnd(tabId: String) {
+        onEdt {
+            recordHistory(tabId)
+            bump()
+        }
+    }
+
+    private fun recordHistory(tabId: String) {
+        val tab = tabStore.tabs.firstOrNull { it.id == tabId } ?: return
+        if (tab.url.isBlank()) return
+        // The store itself refuses non-normal kinds — the gate is
+        // in PrivacyRules, enforced again inside HistoryStore.
+        history.record(tab.kind, tab.url, tab.title, System.currentTimeMillis())
+    }
+
+    override fun onTabError(tabId: String, message: String) {
+        onEdt {
+            uiFor(tabId).error = message
+            tabStore.update(tabId) { it.copy(loading = false) }
+            bump()
+        }
+    }
+
+    override fun onTabStatus(tabId: String, text: String) {
+        if (tabStore.selectedId == tabId) {
+            statusText = text
+        }
+    }
+
+    fun findInPage(tab: TabState, query: String, forward: Boolean, next: Boolean) {
+        val browser = host.browserFor(tab.id) ?: return
+        if (query.isEmpty()) {
+            browser.stopFinding(true)
+            return
+        }
+        browser.find(query, forward, false, next)
+    }
+
+    fun stopFinding(tab: TabState) {
+        host.browserFor(tab.id)?.stopFinding(true)
+        uiFor(tab.id).findOpen = false
+        bump()
+    }
+
+    override fun onRequestBlocked(tabId: String) {
+        shields.onBlocked(tabId, Blocklist.CATEGORY_DOMAIN)
+        bump()
+    }
+
+    override fun isProtectionOn(tabId: String): Boolean {
+        val tab = tabStore.tabs.firstOrNull { it.id == tabId } ?: return true
+        return protectionOn(tab)
+    }
+
+    override fun onPopup(sourceTabId: String, targetUrl: String) {
+        onEdt {
+            val source = tabStore.tabs.firstOrNull { it.id == sourceTabId } ?: return@onEdt
+            if (source.kind == TabKind.TOR && !tor.ready) return@onEdt
+            val tab = tabStore.open(source.kind, targetUrl) ?: return@onEdt
+            bump()
+            load(tab, targetUrl)
+        }
+    }
+
+    override fun onAuth(tabId: String, host: String, realm: String, callback: CefAuthCallback) {
+        onEdt {
+            if (pendingAuth != null) {
+                callback.cancel()
+            } else {
+                pendingAuth = AuthRequest(tabId, host, realm, callback)
+            }
+        }
+    }
+
+    fun answerAuth(username: String, password: String) {
+        val request = pendingAuth ?: return
+        pendingAuth = null
+        request.callback.Continue(username, password)
+    }
+
+    fun dismissAuth() {
+        val request = pendingAuth ?: return
+        pendingAuth = null
+        request.callback.cancel()
+    }
+
+    override fun onShortcut(tabId: String, action: ShortcutAction) {
+        onEdt {
+            val tab = tabStore.tabs.firstOrNull { it.id == tabId }
+            when (action) {
+                ShortcutAction.NEW_TAB -> newTab(TabKind.NORMAL)
+                ShortcutAction.CLOSE_TAB -> closeTab(tabId)
+                ShortcutAction.REOPEN_CLOSED -> reopenClosed()
+                ShortcutAction.FOCUS_ADDRESS -> addressFocusTick++
+                ShortcutAction.RELOAD -> tab?.let { reload(it) }
+                ShortcutAction.FIND -> tab?.let { uiFor(it.id).findOpen = true; bump() }
+                ShortcutAction.NEXT_TAB -> {
+                    val tabs = tabStore.tabs
+                    if (tabs.size > 1 && tab != null) {
+                        val next = tabs[(tabs.indexOf(tab) + 1) % tabs.size]
+                        selectTab(next.id)
+                    }
+                }
+                ShortcutAction.ZOOM_IN -> tab?.let { zoom(it, +0.25) }
+                ShortcutAction.ZOOM_OUT -> tab?.let { zoom(it, -0.25) }
+                ShortcutAction.ZOOM_RESET -> tab?.let { zoom(it, 0.0, absolute = true) }
+            }
+        }
+    }
+
+    fun requestAddressFocus() {
+        addressFocusTick++
+    }
+
+    fun openFind(tab: TabState) {
+        uiFor(tab.id).findOpen = true
+        bump()
+    }
+
+    fun zoomIn(tab: TabState) = zoom(tab, +0.25)
+    fun zoomOut(tab: TabState) = zoom(tab, -0.25)
+    fun zoomReset(tab: TabState) = zoom(tab, 0.0, absolute = true)
+
+    private fun zoom(tab: TabState, delta: Double, absolute: Boolean = false) {
+        val ui = uiFor(tab.id)
+        ui.zoomLevel = if (absolute) 0.0 else (ui.zoomLevel + delta).coerceIn(-2.0, 3.0)
+        host.browserFor(tab.id)?.setZoomLevel(ui.zoomLevel)
+        bump()
+    }
+
+    override fun prepareDownload(
+        tabId: String, url: String, suggestedName: String, downloadId: Int,
+    ): File? {
+        // Called on a CEF thread and must answer synchronously —
+        // the store write is funneled to the EDT and waited on.
+        var target: File? = null
+        val block = {
+            val tab = tabStore.tabs.firstOrNull { it.id == tabId }
+            val name = dedupeName(DownloadProgress.fileNameFor(suggestedName.ifBlank { null }, url))
+            val file = File(dirs.downloadsDir, name)
+            // Recorded for EVERY tab kind: a download is a
+            // deliberate act and the saved file lands in the
+            // shared Downloads folder regardless — the record
+            // matches the file's existence (the Android edition's
+            // SB2-06 disposition, and its copy says so there too).
+            downloads.add(
+                DownloadRecord(
+                    id = downloadId.toString(),
+                    url = url,
+                    fileName = name,
+                    startedAtMs = System.currentTimeMillis(),
+                    state = DownloadState.ACTIVE,
+                ),
+            )
+            if (tab != null) toast(Strings.fmt("download_started", name))
+            target = file
+        }
+        if (SwingUtilities.isEventDispatchThread()) block() else {
+            SwingUtilities.invokeAndWait(block)
+        }
+        bump()
+        return target
+    }
+
+    private fun dedupeName(name: String): String {
+        if (!File(dirs.downloadsDir, name).exists()) return name
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var n = 2
+        while (true) {
+            val candidate = "$base ($n)$ext"
+            if (!File(dirs.downloadsDir, candidate).exists()) return candidate
+            n++
+        }
+    }
+
+    override fun onDownloadProgress(
+        downloadId: Int, received: Long, total: Long, complete: Boolean, canceled: Boolean,
+    ) {
+        onEdt {
+            downloads.update(downloadId.toString()) {
+                it.copy(
+                    bytesWritten = received,
+                    totalBytes = total,
+                    state = when {
+                        complete -> DownloadState.DONE
+                        canceled -> DownloadState.FAILED
+                        else -> DownloadState.ACTIVE
+                    },
+                    error = if (canceled) "canceled" else it.error,
+                )
+            }
+            bump()
+        }
+    }
+
+    fun cancelDownload(recordId: String) {
+        recordId.toIntOrNull()?.let { host.cancelDownload(it) }
+    }
+
+    /** Opens a URL in the current tab when it may take it, else in
+     *  a new normal tab (bookmarks/history rows). */
+    fun openUrl(url: String) {
+        val selected = selectedTab
+        if (selected != null && selected.kind == TabKind.NORMAL) {
+            panel = Panel.NONE
+            load(selected, url)
+        } else {
+            newTab(TabKind.NORMAL, url)
+        }
+    }
+
+    private fun onEdt(block: () -> Unit) {
+        if (SwingUtilities.isEventDispatchThread()) block()
+        else SwingUtilities.invokeLater(block)
+    }
+}

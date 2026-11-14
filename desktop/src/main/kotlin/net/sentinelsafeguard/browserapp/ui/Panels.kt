@@ -1,0 +1,731 @@
+package net.sentinelsafeguard.browserapp.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import net.sentinelsafeguard.browserapp.data.DownloadProgress
+import net.sentinelsafeguard.browserapp.data.DownloadState
+import net.sentinelsafeguard.browserapp.data.SearchEngine
+import net.sentinelsafeguard.browserapp.data.SitePolicy
+import net.sentinelsafeguard.browserapp.desktop.BrowserController
+import net.sentinelsafeguard.browserapp.desktop.Panel
+import net.sentinelsafeguard.browserapp.desktop.Strings
+import net.sentinelsafeguard.browserapp.engine.Blocklist
+import net.sentinelsafeguard.browserapp.tabs.TabKind
+import net.sentinelsafeguard.browserapp.tabs.TabState
+import net.sentinelsafeguard.browserapp.tabs.UrlLogic
+import net.sentinelsafeguard.browserapp.tor.ConnectionsSnapshot
+import net.sentinelsafeguard.browserapp.tor.TorFailureStage
+import net.sentinelsafeguard.browserapp.tor.TorStatus
+import net.sentinelsafeguard.browserapp.tor.fetchConnections
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelAmber
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+
+// ---------------------------------------------------------------------------
+// The desktop panels: shields, bookmarks, history, downloads,
+// settings, about, the Tor status surface, and Tor connections.
+// Same stores, same gates, same honesty rules as the phone —
+// every claim here is one the desktop engine actually keeps
+// (see README.md's capability truth table).
+// ---------------------------------------------------------------------------
+
+@Composable
+fun PanelSurface(controller: BrowserController, panel: Panel) {
+    when (panel) {
+        Panel.SHIELDS -> {
+            val tab = controller.selectedTab
+            PanelShell(controller, Strings.get("shields_title")) {
+                if (tab != null) ShieldsPanel(controller, tab)
+            }
+        }
+        Panel.BOOKMARKS -> PanelShell(controller, Strings.get("menu_bookmarks")) {
+            BookmarksPanel(controller)
+        }
+        Panel.HISTORY -> PanelShell(controller, Strings.get("menu_history")) {
+            HistoryPanel(controller)
+        }
+        Panel.DOWNLOADS -> PanelShell(controller, Strings.get("menu_downloads")) {
+            DownloadsPanel(controller)
+        }
+        Panel.SETTINGS -> PanelShell(controller, Strings.get("menu_settings")) {
+            SettingsPanel(controller)
+        }
+        Panel.ABOUT -> PanelShell(controller, Strings.get("dt_menu_about")) {
+            AboutPanel(controller)
+        }
+        Panel.TOR -> PanelShell(controller, Strings.get("tor_settings_section")) {
+            TorStatusSurface(controller)
+        }
+        Panel.CONNECTIONS -> PanelShell(controller, Strings.get("tor_connections_title")) {
+            ConnectionsPanel(controller)
+        }
+        Panel.NONE -> Unit
+    }
+}
+
+@Composable
+private fun PanelShell(
+    controller: BrowserController,
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { controller.panel = Panel.NONE }) {
+                Icon(Icons.Filled.Close, contentDescription = Strings.get("close"))
+            }
+        }
+        HorizontalDivider()
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun NoteText(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = SentinelMuted)
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelLarge,
+        color = SentinelGreen,
+    )
+}
+
+// -- shields -----------------------------------------------------------
+
+@Composable
+private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
+    if (!tab.hasPage) {
+        NoteText(Strings.get("shields_none_yet"))
+        return
+    }
+    val total = controller.shields.totalFor(tab.id)
+    Text(
+        Strings.get("shields_blocked_label"),
+        style = MaterialTheme.typography.labelLarge,
+        color = SentinelMuted,
+    )
+    Text(
+        Strings.fmt("shields_blocked_total", total),
+        style = MaterialTheme.typography.headlineMedium,
+    )
+    val domains = controller.shields.categoriesFor(tab.id)[Blocklist.CATEGORY_DOMAIN] ?: 0
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(Strings.get("dt_shields_category_domains"), style = MaterialTheme.typography.bodyMedium)
+        Text(domains.toString(), style = MaterialTheme.typography.bodyMedium)
+    }
+    NoteText(Strings.get("shields_counts_note"))
+    HorizontalDivider()
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(Strings.get("shields_tab_protection"), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                Strings.get(
+                    if (controller.protectionSource(tab) == SitePolicy.Source.USER) {
+                        "shields_source_yours"
+                    } else {
+                        "shields_source_default"
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = SentinelMuted,
+            )
+            if (tab.kind != TabKind.NORMAL) {
+                Text(
+                    Strings.get("shields_not_saved_note"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                )
+            }
+        }
+        Switch(
+            checked = controller.protectionOn(tab),
+            onCheckedChange = { controller.setProtection(tab, it) },
+        )
+    }
+    HorizontalDivider()
+    NoteText(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size)))
+    NoteText(Strings.get("dt_cookies_note"))
+    NoteText(Strings.get("dt_https_note"))
+}
+
+// -- bookmarks / history -------------------------------------------------
+
+@Composable
+private fun BookmarksPanel(controller: BrowserController) {
+    var tick by remember { mutableIntStateOf(0) }
+    @Suppress("UNUSED_EXPRESSION") tick
+    val items = controller.bookmarks.all
+    if (items.isEmpty()) {
+        NoteText(Strings.get("bookmarks_empty"))
+        return
+    }
+    items.forEach { bookmark ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { controller.openUrl(bookmark.url) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    bookmark.title.ifBlank { bookmark.url },
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    bookmark.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = {
+                controller.bookmarks.remove(bookmark.url)
+                tick++
+            }) {
+                Icon(Icons.Filled.Delete, contentDescription = Strings.get("remove"), modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryPanel(controller: BrowserController) {
+    var tick by remember { mutableIntStateOf(0) }
+    @Suppress("UNUSED_EXPRESSION") tick
+    var confirmClear by remember { mutableStateOf(false) }
+    val items = controller.history.all
+    if (items.isEmpty()) {
+        NoteText(Strings.get("history_empty"))
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            OutlinedButton(onClick = { confirmClear = true }) {
+                Text(Strings.get("clear_history"))
+            }
+        }
+        val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+        items.forEach { entry ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { controller.openUrl(entry.url) }
+                    .padding(vertical = 4.dp),
+            ) {
+                Text(
+                    entry.title.ifBlank { entry.url },
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    entry.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    format.format(Date(entry.visitedAtMs)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SentinelMuted,
+                )
+            }
+        }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(Strings.get("clear_history")) },
+            text = { Text(Strings.get("clear_history_confirm")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    controller.history.clear()
+                    confirmClear = false
+                    tick++
+                }) { Text(Strings.get("clear_history")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text(Strings.get("cancel")) }
+            },
+        )
+    }
+}
+
+// -- downloads -------------------------------------------------------------
+
+@Composable
+private fun DownloadsPanel(controller: BrowserController) {
+    var tick by remember { mutableIntStateOf(0) }
+    @Suppress("UNUSED_EXPRESSION") tick
+    NoteText(Strings.get("downloads_note"))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        OutlinedButton(onClick = {
+            runCatching { java.awt.Desktop.getDesktop().open(controller.dirs.downloadsDir) }
+        }) {
+            Text(Strings.get("dt_downloads_open_folder"))
+        }
+    }
+    // Live progress: refresh the list while anything is active.
+    val anyActive = controller.downloads.all.any { it.state == DownloadState.ACTIVE }
+    LaunchedEffect(anyActive) {
+        while (anyActive) {
+            delay(1_000)
+            tick++
+        }
+    }
+    val items = controller.downloads.all
+    if (items.isEmpty()) {
+        NoteText(Strings.get("downloads_empty"))
+        return
+    }
+    items.forEach { record ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(record.fileName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(record.url, style = MaterialTheme.typography.bodySmall, color = SentinelMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            when (record.state) {
+                DownloadState.ACTIVE -> {
+                    val pct = DownloadProgress.percent(record.bytesWritten, record.totalBytes)
+                    if (pct >= 0) {
+                        LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+                        Text(
+                            "$pct% · ${humanBytes(record.bytesWritten)} / ${humanBytes(record.totalBytes)}",
+                            style = MaterialTheme.typography.bodySmall, color = SentinelMuted,
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(humanBytes(record.bytesWritten), style = MaterialTheme.typography.bodySmall, color = SentinelMuted)
+                    }
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { controller.cancelDownload(record.id) }) {
+                            Text(Strings.get("dt_download_cancel"))
+                        }
+                    }
+                }
+                DownloadState.DONE -> {
+                    val file = File(controller.dirs.downloadsDir, record.fileName)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(humanBytes(record.bytesWritten), style = MaterialTheme.typography.bodySmall, color = SentinelMuted)
+                        Row {
+                            TextButton(
+                                onClick = { runCatching { java.awt.Desktop.getDesktop().open(file) } },
+                                enabled = file.exists(),
+                            ) { Text(Strings.get("dt_download_open")) }
+                            IconButton(onClick = { controller.downloads.remove(record.id); tick++ }) {
+                                Icon(Icons.Filled.Delete, contentDescription = Strings.get("remove"), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+                DownloadState.FAILED -> {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (record.error == "canceled") {
+                                Strings.get("dt_download_canceled")
+                            } else {
+                                record.error ?: ""
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SentinelAmber,
+                        )
+                        IconButton(onClick = { controller.downloads.remove(record.id); tick++ }) {
+                            Icon(Icons.Filled.Delete, contentDescription = Strings.get("remove"), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun humanBytes(bytes: Long): String {
+    if (bytes < 0) return "—"
+    val units = listOf("B", "KB", "MB", "GB")
+    var value = bytes.toDouble()
+    var unit = 0
+    while (value >= 1024 && unit < units.lastIndex) {
+        value /= 1024
+        unit++
+    }
+    return if (unit == 0) "${bytes} B" else String.format("%.1f %s", value, units[unit])
+}
+
+// -- settings ---------------------------------------------------------------
+
+@Composable
+private fun SettingsPanel(controller: BrowserController) {
+    var tick by remember { mutableIntStateOf(0) }
+    @Suppress("UNUSED_EXPRESSION") tick
+    SectionTitle(Strings.get("settings_search_section"))
+    Text(Strings.get("settings_search_label"), style = MaterialTheme.typography.bodyMedium, color = SentinelMuted)
+    SearchEngine.entries.forEach { engine ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable {
+                    controller.settings.searchEngine = engine
+                    tick++
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = controller.settings.searchEngine == engine,
+                onClick = {
+                    controller.settings.searchEngine = engine
+                    tick++
+                },
+            )
+            Text(
+                Strings.get(
+                    when (engine) {
+                        SearchEngine.DUCKDUCKGO -> "search_engine_duckduckgo"
+                        SearchEngine.BRAVE -> "search_engine_brave"
+                        SearchEngine.STARTPAGE -> "search_engine_startpage"
+                        SearchEngine.GOOGLE -> "search_engine_google"
+                    },
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+    HorizontalDivider()
+    SectionTitle(Strings.get("settings_general_section"))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(Strings.get("settings_clear_on_exit"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(
+            checked = controller.settings.clearOnExit,
+            onCheckedChange = {
+                controller.settings.clearOnExit = it
+                tick++
+            },
+        )
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(Strings.get("dt_settings_reduce_motion"), style = MaterialTheme.typography.bodyLarge)
+            NoteText(Strings.get("dt_settings_reduce_motion_body"))
+        }
+        Switch(
+            checked = controller.desktopSettings.reduceMotion,
+            onCheckedChange = {
+                controller.desktopSettings.reduceMotion = it
+                tick++
+            },
+        )
+    }
+    HorizontalDivider()
+    SectionTitle(Strings.get("settings_site_compat_section"))
+    NoteText(Strings.get("dt_settings_site_compat_body"))
+    HorizontalDivider()
+    SectionTitle(Strings.get("tor_settings_section"))
+    Text(torStatusLabel(controller), style = MaterialTheme.typography.bodyLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (controller.tor.state.status) {
+            TorStatus.OFF, TorStatus.FAILED -> Button(onClick = { controller.startTor() }) {
+                Text(Strings.get("tor_start"))
+            }
+            else -> OutlinedButton(onClick = { controller.stopTor() }) {
+                Text(Strings.get("tor_stop"))
+            }
+        }
+        OutlinedButton(
+            onClick = { controller.panel = Panel.CONNECTIONS },
+            enabled = controller.tor.ready,
+        ) {
+            Text(Strings.get("tor_connections_title"))
+        }
+    }
+    HorizontalDivider()
+    SectionTitle(Strings.get("settings_about_section"))
+    OutlinedButton(onClick = { controller.panel = Panel.ABOUT }) {
+        Text(Strings.get("dt_menu_about"))
+    }
+}
+
+// -- about --------------------------------------------------------------------
+
+@Composable
+private fun AboutPanel(controller: BrowserController) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        OgreLogoMark(
+            size = 96.dp,
+            corner = 24.dp,
+            reduced = controller.desktopSettings.reduceMotion,
+            playOnce = false,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            Strings.fmt("dt_about_version", "1.0.0"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    AboutRow(Strings.fmt("dt_about_engine", "152.0.7977.83", "152.0.6"))
+    AboutRow(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size)))
+    AboutRow(Strings.get("dt_cookies_note"))
+    AboutRow(Strings.get("dt_https_note"))
+    AboutRow(Strings.fmt("dt_about_tor", "0.4.9.16"))
+    AboutRow(Strings.fmt("dt_about_data", controller.dirs.root.absolutePath))
+    HorizontalDivider()
+    SectionTitle(Strings.get("dt_shortcuts_title"))
+    NoteText(Strings.get("dt_shortcuts_body"))
+    HorizontalDivider()
+    Text(
+        Strings.get("dt_about_copyright"),
+        style = MaterialTheme.typography.bodySmall,
+        color = SentinelMuted,
+    )
+}
+
+@Composable
+private fun AboutRow(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium)
+}
+
+// -- Tor status surface ---------------------------------------------------------
+
+@Composable
+fun TorStatusSurface(controller: BrowserController) {
+    val state = controller.tor.state
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(torStatusLabel(controller), style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(10.dp))
+        when (state.status) {
+            TorStatus.OFF -> {
+                NoteText(Strings.get("dt_tor_start_hint"))
+                controller.selectedTab?.takeIf { it.kind == TabKind.TOR }?.let {
+                    NoteText(Strings.get("dt_tab_tor_pending"))
+                }
+            }
+            TorStatus.STARTING -> {
+                NoteText(Strings.get("tor_connecting_body"))
+                val b = controller.tor.bootstrap
+                if (b >= 0) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(progress = { b / 100f }, modifier = Modifier.width(320.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        Strings.fmt("dt_tor_bootstrap_progress", b),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SentinelMuted,
+                    )
+                }
+            }
+            TorStatus.READY -> {
+                NoteText(Strings.get("tor_honest_note"))
+            }
+            TorStatus.FAILED -> {
+                NoteText(Strings.get("tor_failed_generic"))
+                state.failure?.let { failure ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        Strings.fmt(
+                            "tor_failure_detail",
+                            Strings.get(torStageKey(failure.stage)),
+                            failure.error,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SentinelAmber,
+                    )
+                }
+            }
+            TorStatus.STOPPING -> NoteText(Strings.get("tor_status_stopping"))
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (state.status) {
+                TorStatus.OFF, TorStatus.FAILED -> Button(onClick = { controller.startTor() }) {
+                    Text(Strings.get("tor_start"))
+                }
+                TorStatus.STARTING, TorStatus.READY, TorStatus.STOPPING ->
+                    OutlinedButton(onClick = { controller.stopTor() }) {
+                        Text(Strings.get("tor_stop"))
+                    }
+            }
+            OutlinedButton(
+                onClick = { controller.panel = Panel.CONNECTIONS },
+                enabled = controller.tor.ready,
+            ) {
+                Text(Strings.get("tor_connections_title"))
+            }
+        }
+        if (state.status == TorStatus.READY) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = { controller.panel = Panel.NONE }) {
+                Text(Strings.get("close"))
+            }
+        }
+    }
+}
+
+private fun torStageKey(stage: TorFailureStage): String = when (stage) {
+    TorFailureStage.SERVICE_START -> "tor_stage_service_start"
+    TorFailureStage.BROADCAST_WAIT -> "tor_stage_broadcast_wait"
+    TorFailureStage.SOCKS_PROBE -> "tor_stage_socks_probe"
+    TorFailureStage.PREFS -> "tor_stage_prefs"
+    TorFailureStage.RUNTIME -> "tor_stage_runtime"
+}
+
+// -- Tor connections ---------------------------------------------------------------
+
+@Composable
+private fun ConnectionsPanel(controller: BrowserController) {
+    var snapshot by remember { mutableStateOf(ConnectionsSnapshot.EMPTY) }
+    LaunchedEffect(controller.tor.state.status) {
+        snapshot = ConnectionsSnapshot.EMPTY
+        while (controller.tor.ready) {
+            val control = controller.tor.controlOrNull()
+            snapshot = if (control == null) {
+                ConnectionsSnapshot.EMPTY
+            } else {
+                withContext(Dispatchers.IO) {
+                    runCatching { fetchConnections(control) }
+                        .getOrDefault(ConnectionsSnapshot.EMPTY)
+                }
+            }
+            delay(3_000)
+        }
+    }
+    NoteText(Strings.get("tor_connections_privacy"))
+    NoteText(Strings.get("tor_connections_scope"))
+    if (!controller.tor.ready) {
+        NoteText(Strings.get("tor_connections_waiting"))
+        return
+    }
+    SectionTitle(Strings.get("tor_connections_circuits"))
+    if (snapshot.circuits.isEmpty()) {
+        NoteText(Strings.get("tor_connections_no_circuits"))
+    }
+    snapshot.circuits.forEach { circuit ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Text(
+                Strings.fmt("tor_connections_circuit_header", circuit.id, circuit.status),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            circuit.purpose?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = SentinelMuted)
+            }
+            circuit.hops.forEachIndexed { index, hop ->
+                val role = when {
+                    circuit.hops.size == 1 || index == 0 -> Strings.get("tor_hop_entry")
+                    index == circuit.hops.lastIndex -> Strings.get("tor_hop_exit")
+                    else -> Strings.get("tor_hop_middle")
+                }
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 2.dp)) {
+                    Text(role, style = MaterialTheme.typography.bodySmall, color = SentinelGreen, modifier = Modifier.width(64.dp))
+                    Column {
+                        Text(
+                            hop.nickname ?: hop.fingerprint.take(16),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            Strings.fmt(
+                                "tor_connections_relay_meta",
+                                hop.ip ?: Strings.get("tor_connections_unavailable"),
+                                hop.country ?: Strings.get("tor_connections_unavailable"),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SentinelMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    SectionTitle(Strings.get("tor_connections_streams"))
+    if (snapshot.streams.isEmpty()) {
+        NoteText(Strings.get("tor_connections_no_streams"))
+    }
+    snapshot.streams.forEach { stream ->
+        Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Text(stream.target, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                Strings.fmt("tor_connections_stream_meta", stream.status, stream.circuitId),
+                style = MaterialTheme.typography.bodySmall,
+                color = SentinelMuted,
+            )
+        }
+    }
+}
