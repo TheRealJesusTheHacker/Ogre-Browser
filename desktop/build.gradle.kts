@@ -235,6 +235,9 @@ tasks.withType<Test>().configureEach {
 compose.desktop {
     application {
         mainClass = "net.sentinelsafeguard.browserapp.desktop.MainKt"
+        buildTypes.release.proguard {
+            configurationFiles.from("proguard-rules.pro")
+        }
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
