@@ -1,0 +1,47 @@
+# Android assemble (unsigned) — builds the release APK on a
+# GitHub runner and uploads it as a workflow artifact.
+#
+# Why this exists (2026-11-13, 1.2.1): the production Linode's
+# sentinel-build wrapper caps on-box builds (1800M default /
+# 2600M assembly tier) to protect the live estate, and this
+# app's R8 assembly measurably needs ~2.9 GB peak (1.2.0 build
+# record) — over the tier. The wrapper ruling's own escape
+# clause sends assembly to CI in that case; the box still runs
+# the unit suites under the cap.
+#
+# The artifact is UNSIGNED on purpose: release signing uses the
+# custody key, which never leaves its VM. The signed release is
+# produced from this artifact by the standing sign -> verify ->
+# host -> pull-verify route, same as the Linode builds.
+name: Android assemble (unsigned)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK components
+        run: sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+
+      - name: Assemble release (unsigned)
+        run: ./gradlew assembleRelease --max-workers=2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ogre-browser-unsigned-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
