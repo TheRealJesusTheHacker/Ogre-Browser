@@ -41,11 +41,13 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -560,6 +562,22 @@ class TorActivity : ComponentActivity() {
             selected?.let { host?.peekSession(it.id)?.goBack() }
         }
 
+        // 1.2.1 layout fix (device-convicted): this space never
+        // established a content color. MaterialTheme alone does
+        // NOT provide LocalContentColor — a Surface or an
+        // explicit provider does — and no ancestor here did, so
+        // every default-colored text/icon in the space (header
+        // title, tab labels, the FAILED/connecting titles, the
+        // close and new-tab icons) rendered Color.Black on the
+        // near-black Emerald Depth grounds. In the owner's
+        // 1.2.0 screenshot they are dark smears — the header
+        // reads as clipped and broken, titles invisible. The
+        // main window avoids the trap only because its call
+        // sites color their text explicitly. Pin the content
+        // color to onBackground for the whole space, once, here.
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+        ) {
         Column(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .sentinelInsets(),
@@ -722,6 +740,7 @@ class TorActivity : ComponentActivity() {
                     else -> TorEngineSurface(tabId = selected.id)
                 }
             }
+        }
         }
 
         if (shieldsOpen && selected != null) {

@@ -142,8 +142,8 @@ android {
         // hero and About — and Sentinel Safeguard LLC remains
         // only as a copyright text line in About. No engine,
         // privacy, Tor-transport, or data change.
-        versionCode = 6
-        versionName = "1.2.0"
+        versionCode = 7
+        versionName = "1.2.1"
 
         // GeckoView ships every ABI in one AAR; the owner's device
         // class is arm64-v8a, so the APK carries only that ABI's

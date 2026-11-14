@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +68,14 @@ fun TorConnectionsScreen(vm: BrowserViewModel) {
         }
     }
 
+    // 1.2.1: same content-color fix as the Tor space — this
+    // screen's default-colored texts (the FAILED title, section
+    // labels, relay lines) had no LocalContentColor provider
+    // anywhere above them and rendered Color.Black on the dark
+    // grounds. Pin onBackground for the screen's subtree.
+    CompositionLocalProvider(
+        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+    ) {
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(
             stringResource(R.string.tor_connections_privacy),
@@ -99,6 +109,7 @@ fun TorConnectionsScreen(vm: BrowserViewModel) {
             }
             else -> ConnectionsList(snapshot)
         }
+    }
     }
 }
 

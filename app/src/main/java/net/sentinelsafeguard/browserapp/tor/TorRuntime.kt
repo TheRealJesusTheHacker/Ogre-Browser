@@ -1,6 +1,8 @@
 package net.sentinelsafeguard.browserapp.tor
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import net.sentinelsafeguard.browserapp.engine.ExtensionsInstaller
 import net.sentinelsafeguard.browserapp.engine.SharedRuntimeSettings
 import net.sentinelsafeguard.browserapp.tabs.SessionContexts
@@ -25,6 +27,19 @@ import java.util.concurrent.atomic.AtomicReference
 //      via GeckoPreferenceController (USER branch — javap-verified
 //      PREF_BRANCH_USER = 0) and await every result.
 // Any pref failure fails the whole runtime: no session is created.
+//
+// Thread discipline (1.2.1): step 2 runs on the process MAIN
+// thread, always. GeckoRuntime.create throws
+// IllegalThreadStateException from any other thread ("Expected
+// thread 2 (\"main\"), but running on thread N") — and the setup
+// sequence itself runs on TorActivity's background executor (it
+// blocks on SOCKS probes and the step-3 prefs latch, neither of
+// which may block the UI), so the create call hops through
+// MainThreadDispatcher and its result returns here before step
+// 3 begins. The 1.2.0 device failure is the proof this is not
+// theoretical: both create attempts (with and without -profile)
+// died on the executor thread and Tor never started —
+// fail-closed, but never connected.
 //
 // GeckoPreferenceController is runtime-global INSIDE a process;
 // this process hosts only Tor sessions, so pinning its proxy prefs
@@ -59,6 +74,34 @@ object TorRuntime {
         private set
 
     val installer = ExtensionsInstaller()
+
+    /** 1.2.1: the ONLY route to GeckoRuntime.create in this
+     *  process — posted to the main looper when the caller is a
+     *  background thread, inline when it already is the main
+     *  thread. The Android wiring (Looper/Handler) lives here;
+     *  the discipline itself is the pure MainThreadDispatcher,
+     *  unit-pinned (MainThreadDispatcherTest). */
+    private val mainDispatcher = MainThreadDispatcher(
+        isMainThread = { Looper.myLooper() == Looper.getMainLooper() },
+        postToMain = { runnable -> Handler(Looper.getMainLooper()).post(runnable) },
+    )
+
+    /** Creates the Gecko runtime ON THE MAIN THREAD and nowhere
+     *  else: the dispatched block hard-checks its own thread
+     *  before calling create, so even a dispatcher regression
+     *  fails closed — the check's exception lands in the RUNTIME
+     *  failure capture — instead of recreating the 1.2.0 defect
+     *  silently. */
+    private fun createRuntimeOnMainThread(
+        appContext: Context,
+        args: Array<String>,
+    ): GeckoRuntime =
+        mainDispatcher.runOnMain {
+            check(Looper.myLooper() == Looper.getMainLooper()) {
+                "GeckoRuntime.create must run on the process main thread"
+            }
+            GeckoRuntime.create(appContext, SharedRuntimeSettings.build(args))
+        }
 
     /** The exact pref set pinning this runtime to the Tor SOCKS
      *  proxy. network.trr.mode=5 disables DNS-over-HTTPS in this
@@ -154,9 +197,16 @@ object TorRuntime {
             val profileDir = File(appContext.filesDir, "gecko-profile-tor")
             val created = try {
                 profileArgumentUsed = true
-                GeckoRuntime.create(
+                // 1.2.1: created via the main-thread hop — in
+                // 1.2.0 this direct call ran on TorActivity's
+                // "sentinel-tor-activity" executor thread and
+                // GeckoView refused it (IllegalThreadState-
+                // Exception), as did the fallback below: same
+                // thread, same refusal. That was the whole
+                // device failure.
+                createRuntimeOnMainThread(
                     appContext,
-                    SharedRuntimeSettings.build(arrayOf("-profile", profileDir.absolutePath)),
+                    arrayOf("-profile", profileDir.absolutePath),
                 )
             } catch (t: Throwable) {
                 // Recorded fallback (PROGRAM-RECORD.md): if the
@@ -166,7 +216,7 @@ object TorRuntime {
                 // never a retry loop.
                 profileArgumentUsed = false
                 val fallback = runCatching {
-                    GeckoRuntime.create(appContext, SharedRuntimeSettings.build())
+                    createRuntimeOnMainThread(appContext, emptyArray())
                 }
                 fallback.getOrNull() ?: run {
                     // 1.1.1: BOTH create attempts failed — the
