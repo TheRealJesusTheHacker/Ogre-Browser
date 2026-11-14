@@ -13,7 +13,7 @@
 # `packageReleaseExe` (verified present in the landed build's task
 # list alongside packageExe/packageDeb; output lands in
 # desktop/build/compose/binaries/main-release/exe/). The desktop
-# build only needs JDK 21, which is what is set up below.
+# build only needs JDK 17, which is what is set up below.
 #
 # GitHub's windows-latest runner images ship the WiX Toolset v3, which
 # jpackage (under the Compose Desktop packaging tasks) needs to build
@@ -39,11 +39,11 @@ jobs:
       - name: Check out the repo
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21 (Temurin)
+      - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "17"
           cache: gradle
 
       - name: Build the Windows EXE installer (Compose Desktop)
