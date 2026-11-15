@@ -122,13 +122,22 @@ jobs:
             fi
           fi
           ls -la "$ANDROID_AVD_HOME" | tee -a "$OUT/platform.txt"
+          # No device profile was used at creation (default skin is
+          # 320x640 — too small for the app UI): pin a phone display.
+          CFG="$ANDROID_AVD_HOME/ogre.avd/config.ini"
+          for kv in hw.lcd.width=1080 hw.lcd.height=2400 hw.lcd.density=420; do
+            k="${kv%%=*}"
+            if grep -q "^$k=" "$CFG"; then sed -i "s|^$k=.*|$kv|" "$CFG";
+            else echo "$kv" >> "$CFG"; fi
+          done
+          grep "^hw.lcd" "$CFG" | tee -a "$OUT/platform.txt"
           emulator -list-avds | tee -a "$OUT/platform.txt"
           nohup emulator -avd ogre -no-window -gpu swiftshader_indirect \
             -no-snapshot -no-snapshot-save -no-audio -no-boot-anim \
             -memory 4096 -cores 4 > "$OUT/emulator.log" 2>&1 &
           echo "emulator_pid=$!"
           sleep 20
-          if ! pgrep -f "emulator -avd ogre" > /dev/null; then
+          if ! pgrep -f -- "-avd ogre" > /dev/null; then
             echo "EMULATOR DIED AT LAUNCH"; cat "$OUT/emulator.log"; exit 1
           fi
           timeout 600 adb wait-for-device || {
@@ -138,7 +147,7 @@ jobs:
             BOOT=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             echo "boot_completed=$BOOT t=${SECONDS}s"
             [ "$BOOT" = "1" ] && break
-            if ! pgrep -f "emulator -avd ogre" > /dev/null; then
+            if ! pgrep -f -- "-avd ogre" > /dev/null; then
               echo "EMULATOR PROCESS DIED"; tail -50 "$OUT/emulator.log"; exit 1
             fi
             sleep 15
