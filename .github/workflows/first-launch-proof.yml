@@ -1,0 +1,573 @@
+# First-launch proof (Windows) - Ogre Browser Desktop 1.0.2.
+#
+# Manually dispatched. Downloads the shipped installer from the
+# desktop-v1.0.2 GitHub release, verifies its SHA-256 twice (the release
+# asset digest from the API and the downloaded file hash, both against
+# the expected digest below), silent-installs it, launches it, watches
+# it stay alive for 60 s, screenshots the home page, then drives the
+# Tor flow (New Tor tab -> Start Tor -> wait for tor.log Bootstrapped
+# 100% and/or the Tor connected UI state -> Tor connections view) and
+# uploads every screenshot, UIA dump, log and result line as the proof
+# artifact. The drive step exits non-zero unless the pass bar is met:
+# digest ok + install ok + alive 60 s + home rendered + Tor ready.
+# Uses only the built-in GITHUB_TOKEN. Contains no secrets.
+name: First-launch proof (Windows)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Ogre Browser first-launch proof
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download shipped installer and verify digest
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '0d2ddabb1f3c691bf16611802525b011c5787c7cd5fc1979f90bf7e5662b492b'
+          $exeName = 'Ogre-Browser-Desktop-1.0.2.exe'
+          $proofOut = Join-Path $env:RUNNER_TEMP 'proof-out'
+          New-Item -ItemType Directory -Force -Path $proofOut | Out-Null
+          New-Item -ItemType Directory -Force -Path dl | Out-Null
+          gh release download desktop-v1.0.2 --repo $env:GITHUB_REPOSITORY --pattern $exeName --dir dl
+          if ($LASTEXITCODE -ne 0) { throw 'gh release download failed' }
+          $rel = (gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/desktop-v1.0.2") | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'gh api release lookup failed' }
+          $asset = $rel.assets | Where-Object { $_.name -eq $exeName } | Select-Object -First 1
+          if (-not $asset) { throw "asset $exeName not found on release desktop-v1.0.2" }
+          $apiDigest = ($asset.digest -replace '^sha256:', '').ToLower()
+          $fileHash = (Get-FileHash (Join-Path dl $exeName) -Algorithm SHA256).Hash.ToLower()
+          Add-Content (Join-Path $proofOut 'result.txt') "expected_sha256=$expected"
+          Add-Content (Join-Path $proofOut 'result.txt') "api_digest=$apiDigest"
+          Add-Content (Join-Path $proofOut 'result.txt') "file_hash=$fileHash"
+          Add-Content (Join-Path $proofOut 'result.txt') "digest_api_ok=$($apiDigest -eq $expected)"
+          Add-Content (Join-Path $proofOut 'result.txt') "digest_file_ok=$($fileHash -eq $expected)"
+          if ($apiDigest -ne $expected) { throw "API digest mismatch: $apiDigest" }
+          if ($fileHash -ne $expected) { throw "file hash mismatch: $fileHash" }
+          Write-Host "digest verified: $fileHash"
+
+      - name: Silent install
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $exeName = 'Ogre-Browser-Desktop-1.0.2.exe'
+          $installer = Join-Path $PWD "dl\$exeName"
+          $proofOut = Join-Path $env:RUNNER_TEMP 'proof-out'
+          New-Item -ItemType Directory -Force -Path $proofOut | Out-Null
+          function Find-AppExe {
+            $roots = @(
+              (Join-Path $env:LOCALAPPDATA 'Ogre Browser'),
+              (Join-Path $env:ProgramFiles 'Ogre Browser'),
+              (Join-Path ${env:ProgramFiles(x86)} 'Ogre Browser')
+            )
+            foreach ($r in $roots) {
+              if ($r) {
+                $p = Join-Path $r 'Ogre Browser.exe'
+                if (Test-Path $p) { return $p }
+              }
+            }
+            foreach ($base in @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+              if ($base -and (Test-Path $base)) {
+                $hit = Get-ChildItem -Path $base -Filter 'Ogre Browser.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($hit) { return $hit.FullName }
+              }
+            }
+            return $null
+          }
+          function Invoke-Installer([string[]]$argList) {
+            $p = Start-Process -FilePath $installer -ArgumentList $argList -PassThru
+            if (-not $p.WaitForExit(600000)) {
+              try { $p.Kill() } catch {}
+              return -999
+            }
+            return $p.ExitCode
+          }
+          $route = $null; $appExe = $null
+          $code = Invoke-Installer @('/quiet', '/norestart', '/log', (Join-Path $proofOut 'install.log'))
+          Write-Host "attempt A (/quiet) exit code: $code"
+          $appExe = Find-AppExe
+          if ($appExe) { $route = 'silent-quiet' }
+          if (-not $appExe) {
+            $code = Invoke-Installer @('/passive', '/norestart', '/log', (Join-Path $proofOut 'install2.log'))
+            Write-Host "attempt B (/passive) exit code: $code"
+            $appExe = Find-AppExe
+            if ($appExe) { $route = 'silent-passive' }
+          }
+          if (-not $appExe) {
+            Write-Host 'attempt C (portable layout + administrative install)'
+            $layoutDir = Join-Path $env:RUNNER_TEMP 'layout'
+            $portableDir = Join-Path $env:RUNNER_TEMP 'portable'
+            $code = Invoke-Installer @('/layout', $layoutDir)
+            Write-Host "layout exit code: $code"
+            $msi = Get-ChildItem -Path $layoutDir -Filter '*.msi' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($msi) {
+              $mp = Start-Process msiexec -ArgumentList @('/a', $msi.FullName, '/qn', "TARGETDIR=$portableDir") -PassThru
+              if (-not $mp.WaitForExit(600000)) { try { $mp.Kill() } catch {} }
+              Write-Host "msiexec /a exit code: $($mp.ExitCode)"
+              $hit = Get-ChildItem -Path $portableDir -Filter 'Ogre Browser.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($hit) { $appExe = $hit.FullName; $route = 'portable-layout' }
+            } else {
+              Write-Host 'no .msi found in the layout output'
+            }
+          }
+          if ($appExe) {
+            Add-Content (Join-Path $proofOut 'result.txt') "install_route=$route"
+            Add-Content (Join-Path $proofOut 'result.txt') "app_exe=$appExe"
+            Set-Content (Join-Path $env:RUNNER_TEMP 'app-exe.txt') $appExe
+            Write-Host "installed via $route -> $appExe"
+          } else {
+            Add-Content (Join-Path $proofOut 'result.txt') 'install_route=FAILED'
+            throw 'all install routes failed: app exe not found after quiet, passive and portable attempts'
+          }
+
+      - name: Write driver scripts
+        shell: powershell
+        run: |
+          $driver = @'
+          # Common first-launch proof driver helpers (Windows, PowerShell 5.1).
+          # Dot-source this file, then call the app-specific flow.
+          $ErrorActionPreference = 'Continue'
+          $script:OutDir = $env:PROOF_OUT
+          if (-not $script:OutDir) { $script:OutDir = Join-Path $env:RUNNER_TEMP 'proof-out' }
+          New-Item -ItemType Directory -Force -Path $script:OutDir | Out-Null
+          $script:Log = Join-Path $script:OutDir 'driver.log'
+          function Log($msg) {
+            $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg
+            Write-Host $line
+            Add-Content -Path $script:Log -Value $line
+          }
+          function Result($key, $value) {
+            Add-Content -Path (Join-Path $script:OutDir 'result.txt') -Value "$key=$value"
+            Log "RESULT $key=$value"
+          }
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class W32 {
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+            public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+          }
+          "@
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+
+          function Save-Shot([string]$name, [IntPtr]$hwnd) {
+            Start-Sleep -Milliseconds 400
+            $r = New-Object W32+RECT
+            [void][W32]::GetWindowRect($hwnd, [ref]$r)
+            $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+            if ($w -le 0 -or $h -le 0) { Log "screenshot $name skipped (bad rect)"; return $null }
+            $bmp = New-Object System.Drawing.Bitmap($w, $h)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size($w, $h)))
+            $path = Join-Path $script:OutDir $name
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Log "screenshot saved $name ($w x $h)"
+            return $path
+          }
+
+          function Save-FullShot([string]$name) {
+            Start-Sleep -Milliseconds 400
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, (New-Object System.Drawing.Size($b.Width, $b.Height)))
+            $path = Join-Path $script:OutDir $name
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Log "full screenshot saved $name"
+            return $path
+          }
+
+          function Get-Window([System.Diagnostics.Process]$proc, [int]$timeoutSec = 60) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($sw.Elapsed.TotalSeconds -lt $timeoutSec) {
+              $proc.Refresh()
+              if ($proc.HasExited) { Log "process exited while waiting for window (code $($proc.ExitCode))"; return [IntPtr]::Zero }
+              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { return $proc.MainWindowHandle }
+              Start-Sleep -Milliseconds 700
+            }
+            return [IntPtr]::Zero
+          }
+
+          function Focus-Window([IntPtr]$hwnd) {
+            [void][W32]::ShowWindow($hwnd, 3)  # SW_MAXIMIZE
+            [void][W32]::SetForegroundWindow($hwnd)
+            Start-Sleep -Milliseconds 600
+          }
+
+          function Get-Uia([IntPtr]$hwnd) {
+            return [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+          }
+
+          function Dump-Uia([System.Windows.Automation.AutomationElement]$root, [string]$file) {
+            $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+              [System.Windows.Automation.Condition]::TrueCondition)
+            $lines = @()
+            foreach ($el in $all) {
+              try {
+                $n = $el.Current.Name; $t = $el.Current.ControlType.ProgrammaticName
+                $r = $el.Current.BoundingRectangle
+                if ($n) { $lines += ("{0} | {1} | [{2},{3} {4}x{5}]" -f $t, $n, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height) }
+              } catch {}
+            }
+            $lines | Set-Content -Path (Join-Path $script:OutDir $file) -Encoding UTF8
+            Log "UIA dump: $($lines.Count) named elements -> $file"
+            return $lines
+          }
+
+          function Find-Uia([System.Windows.Automation.AutomationElement]$root, [string]$name) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::NameProperty, $name)
+            return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+          }
+
+          function Find-UiaLike([System.Windows.Automation.AutomationElement]$root, [string]$substr) {
+            $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+              [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($el in $all) {
+              try { if ($el.Current.Name -and $el.Current.Name.Contains($substr)) { return $el } } catch {}
+            }
+            return $null
+          }
+
+          function Click-El([System.Windows.Automation.AutomationElement]$el, [string]$what) {
+            if (-not $el) { Log "click skipped: $what not found"; return $false }
+            try {
+              $pat = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+              $pat.Invoke(); Log "invoked (UIA Invoke): $what"; return $true
+            } catch {}
+            try {
+              $r = $el.Current.BoundingRectangle
+              if ($r.Width -gt 0) {
+                $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+                [void][W32]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 150
+                [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                Log "clicked (mouse @ $x,$y): $what"; return $true
+              }
+            } catch { Log "click failed for $what : $_" }
+            return $false
+          }
+
+          function Type-Into([System.Windows.Automation.AutomationElement]$el, [string]$text, [string]$what) {
+            if (-not (Click-El $el $what)) { return $false }
+            Start-Sleep -Milliseconds 250
+            # Escape SendKeys metacharacters by brace-quoting them.
+            $safe = $text -replace '([+^%~(){}[\]])', '{$1}'
+            [System.Windows.Forms.SendKeys]::SendWait($safe)
+            Log "typed into $what"
+            return $true
+          }
+
+          function Watch-Alive([System.Diagnostics.Process]$proc, [int]$seconds, [string]$label) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $ok = $true
+            while ($sw.Elapsed.TotalSeconds -lt $seconds) {
+              if ($proc.HasExited) { Log "ALIVE-WATCH FAIL ($label): exited after $([int]$sw.Elapsed.TotalSeconds)s code $($proc.ExitCode)"; $ok = $false; break }
+              Start-Sleep -Seconds 3
+            }
+            if ($ok) { Log "ALIVE-WATCH PASS ($label): alive for ${seconds}s" }
+            return $ok
+          }
+
+          function Get-ProcessWindows([int]$pid_) {
+            $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+            $cond = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid_)
+            $wins = $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+            $titles = @()
+            foreach ($w in $wins) { try { $titles += $w.Current.Name } catch {} }
+            return $titles
+          }
+          '@
+          Set-Content -Path (Join-Path $env:RUNNER_TEMP 'common-driver.ps1') -Value $driver -Encoding UTF8
+          $flow = @'
+          # Ogre Browser first-launch proof flow (Windows). Dot-sources the common
+          # driver, then: launch, home render check, 60 s alive watch, Tor tab ->
+          # Start Tor -> poll tor.log / UIA up to 300 s, connections view.
+          $ErrorActionPreference = 'Continue'
+          $env:PROOF_OUT = Join-Path $env:RUNNER_TEMP 'proof-out'
+          . (Join-Path $env:RUNNER_TEMP 'common-driver.ps1')
+
+          $exeFile = Join-Path $env:RUNNER_TEMP 'app-exe.txt'
+          $appExe = $null
+          if (Test-Path $exeFile) { $appExe = (Get-Content $exeFile -Raw).Trim() }
+          if (-not $appExe -or -not (Test-Path $appExe)) {
+            Log 'app exe not recorded by the install step; cannot launch'
+            Result 'launch' 'false'
+            exit 1
+          }
+          Log "launching $appExe"
+          $proc = Start-Process -FilePath $appExe -PassThru
+          Result 'launched_pid' $proc.Id
+
+          # First launch extracts CEF natives (~157 MB): allow up to 120 s.
+          $hwnd = Get-Window $proc 120
+          if ($hwnd -eq [IntPtr]::Zero) {
+            Log 'no main window within 120 s'
+            Result 'window' 'false'
+            [void](Save-FullShot '00-no-window.png')
+            if (-not $proc.HasExited) { try { $proc.Kill() } catch {} }
+            exit 1
+          }
+          Result 'window' 'true'
+          Focus-Window $hwnd
+
+          # Wait for the home surface to render: poll UIA for the New Tor tab button
+          # (or the home tagline) for up to 90 s while the engine finishes starting.
+          $homeSeen = $false
+          $settle = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($settle.Elapsed.TotalSeconds -lt 90) {
+            if ($proc.HasExited) { break }
+            $proc.Refresh()
+            if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+            try {
+              $r0 = Get-Uia $hwnd
+              if ((Find-Uia $r0 'New Tor tab') -or (Find-UiaLike $r0 'Private by design')) { $homeSeen = $true; break }
+            } catch {}
+            Start-Sleep -Seconds 3
+          }
+          Log "home settle: uia-home-seen=$homeSeen after $([int]$settle.Elapsed.TotalSeconds)s"
+          Start-Sleep -Seconds 2
+          Focus-Window $hwnd
+          [void](Save-Shot '01-main.png' $hwnd)
+          $root = Get-Uia $hwnd
+          $lines01 = Dump-Uia $root 'uia-01.txt'
+          $joined01 = $lines01 -join "`n"
+          $homeRendered = [bool]($homeSeen -or ($joined01 -match 'New Tor tab') -or ($joined01 -match 'Ogre Browser'))
+          # Blank-window guard: a uniform screenshot means nothing rendered.
+          try {
+            $bmp = [System.Drawing.Bitmap]::FromFile((Join-Path $script:OutDir '01-main.png'))
+            $sum = 0.0; $sum2 = 0.0; $n = 0
+            for ($x = 0; $x -lt $bmp.Width; $x += 16) {
+              for ($y = 0; $y -lt $bmp.Height; $y += 16) {
+                $c = $bmp.GetPixel($x, $y); $v = ($c.R + $c.G + $c.B) / 3.0
+                $sum += $v; $sum2 += $v * $v; $n++
+              }
+            }
+            $mean = $sum / $n; $var = ($sum2 / $n) - ($mean * $mean)
+            $sd = [Math]::Sqrt([Math]::Max(0.0, $var))
+            Result 'shot01_pixel_stdev' ([Math]::Round($sd, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture))
+            if ($sd -lt 2) { Log 'screenshot 01 looks blank (near-zero pixel variance)'; $homeRendered = $false }
+            $bmp.Dispose()
+          } catch { Log "pixel stats failed: $_" }
+          Result 'home_rendered' $homeRendered.ToString().ToLower()
+
+          $alive = Watch-Alive $proc 60 'post-launch'
+          Result 'alive_60s' $alive.ToString().ToLower()
+          if (-not $alive) {
+            [void](Save-FullShot '05-died-during-alive-watch.png')
+            exit 1
+          }
+
+          # --- New Tor tab -----------------------------------------------------------
+          $proc.Refresh()
+          if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+          Focus-Window $hwnd
+          $root = Get-Uia $hwnd
+          $torTabBtn = $null
+          for ($i = 0; $i -lt 10 -and -not $torTabBtn; $i++) {
+            $torTabBtn = Find-Uia $root 'New Tor tab'
+            if (-not $torTabBtn) { $torTabBtn = Find-UiaLike $root 'New Tor tab' }
+            if (-not $torTabBtn) { Start-Sleep -Seconds 2; $root = Get-Uia $hwnd }
+          }
+          $clickedTab = Click-El $torTabBtn 'New Tor tab'
+          Result 'new_tor_tab_clicked' $clickedTab.ToString().ToLower()
+          if (-not $clickedTab) {
+            [void](Dump-Uia $root 'uia-tor-tab-missing.txt')
+            [void](Save-FullShot '02-no-tor-tab.png')
+            exit 1
+          }
+          Start-Sleep -Seconds 3
+          $proc.Refresh()
+          if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+          Focus-Window $hwnd
+          $root = Get-Uia $hwnd
+          [void](Dump-Uia $root 'uia-02-tor-tab.txt')
+
+          # --- Start Tor -------------------------------------------------------------
+          $startBtn = $null
+          for ($i = 0; $i -lt 15 -and -not $startBtn; $i++) {
+            $startBtn = Find-Uia $root 'Start Tor'
+            if (-not $startBtn) { $startBtn = Find-UiaLike $root 'Start Tor' }
+            if (-not $startBtn) { Start-Sleep -Seconds 2; $root = Get-Uia $hwnd }
+          }
+          $clickedStart = Click-El $startBtn 'Start Tor'
+          Result 'start_tor_clicked' $clickedStart.ToString().ToLower()
+          if (-not $clickedStart) {
+            [void](Dump-Uia $root 'uia-start-tor-missing.txt')
+            [void](Save-FullShot '02-no-start-tor.png')
+            exit 1
+          }
+          Start-Sleep -Seconds 2
+          [void](Save-Shot '02-tor-starting.png' $hwnd)
+          [void](Dump-Uia (Get-Uia $hwnd) 'uia-02b-tor-starting.txt')
+
+          # --- Poll for Tor ready (up to 300 s) --------------------------------------
+          $torLogCandidates = @(
+            (Join-Path $env:USERPROFILE '.local\share\ogre-browser\tor\data\tor.log'),
+            (Join-Path $HOME '.local\share\ogre-browser\tor\data\tor.log')
+          ) | Select-Object -Unique
+          function Get-TorLogPath {
+            foreach ($c in $torLogCandidates) { if (Test-Path $c) { return $c } }
+            $base = Join-Path $env:USERPROFILE '.local\share\ogre-browser'
+            if (Test-Path $base) {
+              $hit = Get-ChildItem -Path $base -Filter 'tor.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($hit) { return $hit.FullName }
+            }
+            return $torLogCandidates[0]
+          }
+          $torReady = $false; $logBoot = $false; $uiaConnected = $false; $lastPct = -1
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($sw.Elapsed.TotalSeconds -lt 300) {
+            if ($proc.HasExited) { Log 'app exited during Tor connect'; break }
+            $lp = Get-TorLogPath
+            if (Test-Path $lp) {
+              try {
+                $tail = Get-Content $lp -Tail 80 -ErrorAction SilentlyContinue
+                foreach ($line in $tail) {
+                  if ($line -match 'Bootstrapped (\d+)%') {
+                    $p = [int]$Matches[1]
+                    if ($p -gt $lastPct) { $lastPct = $p }
+                  }
+                }
+                if (($tail -join "`n") -match 'Bootstrapped 100%') { $logBoot = $true }
+              } catch {}
+            }
+            try {
+              $proc.Refresh()
+              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+              $r = Get-Uia $hwnd
+              if (Find-UiaLike $r 'Tor connected') { $uiaConnected = $true }
+            } catch {}
+            if ($logBoot -or $uiaConnected) { $torReady = $true; break }
+            Start-Sleep -Seconds 5
+          }
+          $proofHow = 'none'
+          if ($logBoot -and $uiaConnected) { $proofHow = 'tor.log Bootstrapped 100% + UIA Tor connected' }
+          elseif ($logBoot) { $proofHow = 'tor.log Bootstrapped 100%' }
+          elseif ($uiaConnected) { $proofHow = 'UIA Tor connected' }
+          Result 'tor_ready' $torReady.ToString().ToLower()
+          Result 'tor_proof' $proofHow
+          Result 'tor_last_bootstrap_pct' $lastPct
+          Log "tor poll done: ready=$torReady how=$proofHow lastPct=$lastPct after $([int]$sw.Elapsed.TotalSeconds)s"
+
+          $lp = Get-TorLogPath
+          if (Test-Path $lp) {
+            Copy-Item $lp (Join-Path $script:OutDir 'tor.log') -Force
+            Log "copied tor.log from $lp"
+            $stdoutLog = Join-Path (Split-Path $lp) 'tor-stdout.log'
+            if (Test-Path $stdoutLog) { Copy-Item $stdoutLog (Join-Path $script:OutDir 'tor-stdout.log') -Force }
+          } else {
+            Log 'tor.log not found at the expected paths'
+          }
+
+          $proc.Refresh()
+          if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+          Focus-Window $hwnd
+          if ($torReady) {
+            Start-Sleep -Seconds 2
+            [void](Save-Shot '03-tor-connected.png' $hwnd)
+          } else {
+            [void](Save-Shot '03-tor-timeout.png' $hwnd)
+          }
+          $root = Get-Uia $hwnd
+          [void](Dump-Uia $root 'uia-03.txt')
+
+          # --- Tor connections view ----------------------------------------------------
+          $connShown = $false; $connPopulated = $false
+          if ($torReady) {
+            $root = Get-Uia $hwnd
+            $connBtn = Find-Uia $root 'Tor connections'
+            $clickedConn = Click-El $connBtn 'Tor connections'
+            if (-not $clickedConn) {
+              # Once Tor is ready the viewport leaves the Tor status surface; the
+              # toolbar Tor pill (labelled Tor connected) reopens it.
+              $pill = Find-Uia $root 'Tor connected'
+              if (Click-El $pill 'Tor status pill') {
+                Start-Sleep -Seconds 2
+                $root = Get-Uia $hwnd
+                $connBtn = Find-Uia $root 'Tor connections'
+                $clickedConn = Click-El $connBtn 'Tor connections (via Tor panel)'
+              }
+            }
+            Result 'tor_connections_clicked' $clickedConn.ToString().ToLower()
+            Start-Sleep -Seconds 6
+            $proc.Refresh()
+            if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+            Focus-Window $hwnd
+            $root = Get-Uia $hwnd
+            [void](Save-Shot '04-tor-connections.png' $hwnd)
+            $lines04 = Dump-Uia $root 'uia-04-connections.txt'
+            $j04 = $lines04 -join "`n"
+            if ($j04 -match 'Tor connections') { $connShown = $true }
+            if ($j04 -match 'Circuit \d+') { $connPopulated = $true }
+            if ($connShown -and -not $connPopulated) {
+              Start-Sleep -Seconds 6
+              $root = Get-Uia $hwnd
+              [void](Save-Shot '04-tor-connections.png' $hwnd)
+              $lines04 = Dump-Uia $root 'uia-04-connections.txt'
+              if (($lines04 -join "`n") -match 'Circuit \d+') { $connPopulated = $true }
+            }
+          }
+          Result 'connections_shown' $connShown.ToString().ToLower()
+          Result 'connections_populated' $connPopulated.ToString().ToLower()
+
+          # --- Close + verdict ---------------------------------------------------------
+          try { [void](Dump-Uia (Get-Uia $hwnd) 'uia-final.txt') } catch {}
+          try { [void]$proc.CloseMainWindow() } catch {}
+          if (-not $proc.HasExited) {
+            $closed = $proc.WaitForExit(10000)
+            if (-not $closed) {
+              try { Stop-Process -Id $proc.Id -Force } catch {}
+              Log 'app force-stopped after CloseMainWindow timeout'
+            } else { Log 'app closed gracefully' }
+          } else { Log 'app already exited at close time' }
+
+          $overall = [bool]($homeRendered -and $alive -and $torReady)
+          Result 'overall_pass' $overall.ToString().ToLower()
+          Get-Content (Join-Path $script:OutDir 'result.txt')
+          if ($overall) { exit 0 } else { exit 1 }
+          '@
+          Set-Content -Path (Join-Path $env:RUNNER_TEMP 'ogre-flow.ps1') -Value $flow -Encoding UTF8
+          Write-Host 'driver scripts written'
+
+      - name: Drive first launch and Tor flow
+        shell: powershell
+        run: |
+          & (Join-Path $env:RUNNER_TEMP 'ogre-flow.ps1')
+
+      - name: Show proof results
+        if: always()
+        shell: powershell
+        run: |
+          $proofOut = Join-Path $env:RUNNER_TEMP 'proof-out'
+          $res = Join-Path $proofOut 'result.txt'
+          if (Test-Path $res) { Write-Host '--- result.txt ---'; Get-Content $res }
+          $log = Join-Path $proofOut 'driver.log'
+          if (Test-Path $log) { Write-Host '--- driver.log (tail) ---'; Get-Content $log -Tail 80 }
+          if (Test-Path $proofOut) { Get-ChildItem $proofOut | Select-Object Name, Length | Format-Table | Out-String | Write-Host }
+
+      - name: Upload proof artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: first-launch-proof-ogre
+          path: ${{ runner.temp }}/proof-out
+          if-no-files-found: warn
