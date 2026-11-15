@@ -1,0 +1,167 @@
+# Ogre Browser Android proof (WITHOUT-ME R-2, 2026-11-15).
+#
+# Proves the SHIPPED 1.2.2 release APK (downloaded from the GitHub
+# release and sha256-verified BEFORE install — the exact bytes
+# customers get) on an emulator built by hand with sdkmanager /
+# avdmanager. NO third-party emulator action (supply-chain
+# discipline). Manual dispatch only.
+#
+# Routes (input `route`):
+#   arm — ubuntu-24.04-arm + arm64-v8a system image. The FIRST step
+#         probes /dev/kvm; if KVM is unavailable the run records
+#         that evidence and stops (fall through to route x86).
+#   x86 — ubuntu-latest + google_apis x86_64 image (Android 11+
+#         images carry ARM translation for the arm64-only APK;
+#         GeckoView under translation is slow — waits are budgeted).
+name: Ogre Android proof (WITHOUT-ME)
+
+on:
+  workflow_dispatch:
+    inputs:
+      route:
+        description: "Emulator route"
+        type: choice
+        options: [arm, x86]
+        default: arm
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ${{ inputs.route == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 240
+    env:
+      PKG: net.sentinelsafeguard.ogrebrowser
+      EXPECTED_SHA256: 0e6f2d5b6f3662a0a2c7fdfa7e7f9c7559c3de26c1a35ddb89c4f0c35e478c74
+      EXPECTED_SIZE: "209941642"
+      OUT: proof-out
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Probe platform (KVM first — Route A gate)
+        id: probe
+        run: |
+          mkdir -p "$OUT"
+          {
+            echo "route=${{ inputs.route }}"
+            echo "runner_os=$RUNNER_OS runner_arch=$RUNNER_ARCH"
+            uname -a
+            grep -m1 "model name" /proc/cpuinfo || true
+            grep -o -m1 -E "vmx|svm" /proc/cpuinfo | head -1 || echo "no vmx/svm flag line"
+            ls -l /dev/kvm || echo "/dev/kvm ABSENT"
+            df -h . | tail -1
+            free -m | head -2
+          } | tee "$OUT/platform.txt"
+          if [ -e /dev/kvm ]; then
+            echo "kvm_ok=true" >> "$GITHUB_OUTPUT"
+            echo "route_kvm=PASS" >> "$OUT/result.txt"
+          else
+            echo "kvm_ok=false" >> "$GITHUB_OUTPUT"
+            echo "route_kvm=FAIL-no-/dev/kvm" >> "$OUT/result.txt"
+            echo "verdict=PARTIAL-route-blocked-no-kvm" >> "$OUT/result.txt"
+          fi
+          cat "$OUT/result.txt"
+
+      - name: Enable KVM group access (x86 runners)
+        if: steps.probe.outputs.kvm_ok == 'true' && inputs.route == 'x86'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Download shipped APK + verify digest BEFORE install
+        if: steps.probe.outputs.kvm_ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.2.2 --pattern "Ogre-Browser-1.2.2.apk" --dir dl
+          ls -l dl
+          SIZE=$(stat -c%s dl/Ogre-Browser-1.2.2.apk)
+          echo "size=$SIZE expected=$EXPECTED_SIZE" | tee -a "$OUT/platform.txt"
+          [ "$SIZE" = "$EXPECTED_SIZE" ] || { echo "digest=FAIL-size" >> "$OUT/result.txt"; exit 1; }
+          echo "$EXPECTED_SHA256  dl/Ogre-Browser-1.2.2.apk" | sha256sum -c -
+          echo "digest=PASS" >> "$OUT/result.txt"
+
+      - name: Install SDK + create AVD by hand
+        if: steps.probe.outputs.kvm_ok == 'true'
+        run: |
+          SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          echo "sdkmanager=$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          if [ "${{ inputs.route }}" = "arm" ]; then
+            IMG="system-images;android-34;google_apis;arm64-v8a"
+          else
+            IMG="system-images;android-34;google_apis;x86_64"
+          fi
+          echo "image=$IMG" | tee -a "$OUT/platform.txt"
+          "$SDKMANAGER" "platform-tools" "emulator" "$IMG"
+          AVDMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/avdmanager | sort -V | tail -1)"
+          echo no | "$AVDMANAGER" create avd -n ogre -k "$IMG" --force
+          "$AVDMANAGER" list avd | tee -a "$OUT/platform.txt"
+
+      - name: Boot emulator + wait for boot_completed
+        if: steps.probe.outputs.kvm_ok == 'true'
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          nohup emulator -avd ogre -no-window -gpu swiftshader_indirect \
+            -no-snapshot -no-snapshot-save -no-audio -no-boot-anim \
+            -memory 4096 -cores 4 > "$OUT/emulator.log" 2>&1 &
+          echo "emulator_pid=$!"
+          adb wait-for-device
+          DEADLINE=$((SECONDS + 1200))
+          while [ $SECONDS -lt $DEADLINE ]; do
+            BOOT=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            echo "boot_completed=$BOOT t=${SECONDS}s"
+            [ "$BOOT" = "1" ] && break
+            if ! pgrep -f "emulator -avd ogre" > /dev/null; then
+              echo "EMULATOR PROCESS DIED"; tail -50 "$OUT/emulator.log"; exit 1
+            fi
+            sleep 15
+          done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] || {
+            echo "BOOT TIMEOUT"; tail -50 "$OUT/emulator.log"; exit 1; }
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard || true
+          echo "boot=PASS" >> "$OUT/result.txt"
+
+      - name: Install shipped APK
+        if: steps.probe.outputs.kvm_ok == 'true'
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb install -r dl/Ogre-Browser-1.2.2.apk 2>&1 | tee "$OUT/install.txt"
+          grep -q "Success" "$OUT/install.txt" \
+            && echo "install=PASS" >> "$OUT/result.txt" \
+            || { echo "install=FAIL" >> "$OUT/result.txt"; exit 1; }
+          adb shell pm list packages | grep "$PKG"
+          adb shell dumpsys package "$PKG" | grep -E "versionName|primaryCpuAbi" \
+            | tee -a "$OUT/platform.txt" || true
+
+      - name: Drive proof (Tor + connections + persistence)
+        if: steps.probe.outputs.kvm_ok == 'true'
+        env:
+          TOR_WAIT: ${{ inputs.route == 'x86' && '600' || '420' }}
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb logcat -c || true
+          (adb logcat > "$OUT/logcat.txt" 2>&1 &) || true
+          python3 .github/scripts/ogre_android_drive.py
+          echo "drive_exit=$?"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ogre-android-proof-${{ inputs.route }}
+          path: proof-out/
+          if-no-files-found: warn
+
+      - name: Verdict gate (full bar only)
+        if: always()
+        run: |
+          cat "$OUT/result.txt" || true
+          grep -q "^verdict=PASS$" "$OUT/result.txt"
