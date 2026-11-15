@@ -20,9 +20,12 @@ import org.jetbrains.skia.Image as SkiaImage
 // engine) before the process exits.
 // ---------------------------------------------------------------------------
 
+// The window icon is the Ogre mark (concept A ogre head) — the
+// same artwork the packages carry (owner ruling 2026-11-15). The
+// onion-rings master remains the ANDROID launcher icon only.
 private fun windowIcon(): BitmapPainter? = runCatching {
     val bytes = Thread.currentThread().contextClassLoader
-        .getResourceAsStream("sentinel-browser-icon-master.png")?.readBytes()
+        .getResourceAsStream("ogre-logo-512.png")?.readBytes()
         ?: return null
     val bitmap: ImageBitmap = SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
     BitmapPainter(bitmap)

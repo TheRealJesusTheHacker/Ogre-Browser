@@ -1,4 +1,4 @@
-# Ogre Browser Desktop 1.0.0
+# Ogre Browser Desktop 1.0.2
 
 The desktop edition of Ogre Browser (Linux `.deb` shipped; Windows
 `.exe` packaging is prepared — see "Windows" below). It is a real
@@ -129,13 +129,40 @@ against the Tor Project's published sum.
 
 ## Windows
 
-The `.exe` is **not shipped yet** — not for technical reasons:
-jpackage is host-bound (it cannot cross-produce a Windows
-installer from Linux), so the exe will be built by a GitHub
-Actions workflow that is already prepared and validated
-(`desktop-windows.yml`: runs `:desktop:packageReleaseExe` on
-`windows-latest`, JDK 21) and lands in
-`.github/workflows/` when the repo's Windows build route is
-approved. The desktop module, icon, and upgrade UUID are all
-exe-ready. Nothing about the Windows edition is claimed until
-it exists.
+The `.exe` ships from the `desktop-windows.yml` GitHub Actions
+workflow (jpackage is host-bound, so the Windows installer is
+built on a Windows runner: `packageReleaseExe` from `desktop/`,
+JDK 17) and is published with the `.deb` on the repo's
+`desktop-v*` GitHub releases and the sentinelsafeguard.net
+mirror.
+
+**1.0.2 fixes three owner-reported defects from the first real
+Windows install:**
+
+- **Tor could not start on Windows.** Through 1.0.1 the build
+  bundled the LINUX Tor expert bundle in both packages; the
+  Windows app extracted a Linux ELF named `tor` and
+  CreateProcess refused it (error=193). The fail-closed design
+  held — no page loaded without Tor — but Tor never started.
+  The build now provisions the expert bundle per host platform
+  (windows-x86_64 on Windows, linux-x86_64 on Linux; same Tor
+  0.4.9.16, each sha256-verified at build time against the Tor
+  Project's published sums), the runtime resolves the per-OS
+  executable name (`tor/tor.exe` / `tor/tor`), and a
+  `verifyTorPayload` build gate asserts the packaged daemon's
+  magic bytes (MZ / ELF) and payload completeness so a
+  wrong-platform binary can never ship again. The Windows
+  `tor.exe` is statically linked (system DLLs + UCRT only), so
+  the Windows payload is `tor.exe` + GeoIP data.
+- **The app icon was the default placeholder.** jpackage on
+  Windows requires a `.ico`; the packaging pointed at a PNG,
+  which it silently ignores. The package icon is now the Ogre
+  mark (concept A ogre head) on both platforms:
+  `desktop/packaging/ogre-logo.ico` (multi-resolution, generated
+  from `brand/ogre-logo-master.png` by
+  `desktop/tools/generate_icons.py`) on Windows and
+  `brand/ogre-logo-512.png` on Linux; the window icon matches.
+- **No visible new-tab control.** The tab strip's `+` only
+  opened a menu. It is now a visible, styled button that
+  creates a tab on click (the Ctrl+T action, with a "New tab"
+  tooltip); long-press keeps the Normal / Private / Tor menu.

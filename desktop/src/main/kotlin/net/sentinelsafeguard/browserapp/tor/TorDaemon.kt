@@ -9,30 +9,65 @@ import java.util.jar.JarFile
 // ---------------------------------------------------------------------------
 // The bundled Tor daemon: payload extraction + process lifecycle.
 //
-// The payload (tor binary, its three bundled libraries, GeoIP data)
-// ships inside the app from the Tor Project's expert bundle —
-// fetched and sha256-verified at BUILD time against the Tor
-// Project's published sum (see desktop/build.gradle.kts); this
-// code only unpacks it into the per-user data dir on first use
-// and runs it. The daemon's ports are loopback-only, chosen fresh
-// each start; its data directory (keys, state, control cookie,
-// logs) lives under the app's own data dir and nowhere else.
-// Pluggable transports are NOT bundled: this daemon makes vanilla
-// Tor connections, and the app copy says so.
+// The payload (tor binary, its bundled libraries on Linux, GeoIP
+// data) ships inside the app from the Tor Project's expert bundle
+// FOR THIS PLATFORM — fetched and sha256-verified at BUILD time
+// against the Tor Project's published sum (see
+// desktop/build.gradle.kts); this code only unpacks it into the
+// per-user data dir on first use and runs it. The daemon's ports
+// are loopback-only, chosen fresh each start; its data directory
+// (keys, state, control cookie, logs) lives under the app's own
+// data dir and nowhere else. Pluggable transports are NOT
+// bundled: this daemon makes vanilla Tor connections, and the
+// app copy says so.
 // ---------------------------------------------------------------------------
 
 object TorPayload {
-    /** Expert-bundle identity; bump with the build's pinned bundle. */
-    const val BUNDLE_MARKER = "tor-expert-bundle-linux-x86_64-16.0.1"
+    /** True on Windows. The payload is platform-shaped — bundle,
+     *  binary name and library set all differ — and the build
+     *  provisions the host platform's expert bundle. Through
+     *  1.0.1 the payload was the Linux bundle on every platform:
+     *  on Windows the app extracted a Linux ELF named "tor" and
+     *  CreateProcess refused it (error=193, "not a valid Win32
+     *  application"), so Tor could never start there. */
+    val isWindows: Boolean =
+        System.getProperty("os.name").lowercase().contains("win")
 
-    private val FILES = listOf(
-        "tor/tor",
-        "tor/libcrypto.so.3",
-        "tor/libssl.so.3",
-        "tor/libevent-2.1.so.7",
-        "data/geoip",
-        "data/geoip6",
-    )
+    /** Expert-bundle identity for THIS platform; bump with the
+     *  build's pinned bundle. */
+    fun bundleMarker(windows: Boolean): String =
+        "tor-expert-bundle-" +
+            (if (windows) "windows-x86_64" else "linux-x86_64") + "-16.0.1"
+
+    val BUNDLE_MARKER: String = bundleMarker(isWindows)
+
+    /** The daemon executable inside the payload, per platform. */
+    fun binaryRel(windows: Boolean): String =
+        if (windows) "tor/tor.exe" else "tor/tor"
+
+    val binaryRel: String = binaryRel(isWindows)
+
+    /** The payload completeness contract, per platform. The
+     *  Windows tor.exe is statically linked — its import table
+     *  names only Windows system DLLs and the UCRT, and the
+     *  expert bundle ships no DLLs for it — while the Linux
+     *  daemon links its three bundled libraries from its own
+     *  directory. */
+    fun payloadFiles(windows: Boolean): List<String> =
+        if (windows) {
+            listOf("tor/tor.exe", "data/geoip", "data/geoip6")
+        } else {
+            listOf(
+                "tor/tor",
+                "tor/libcrypto.so.3",
+                "tor/libssl.so.3",
+                "tor/libevent-2.1.so.7",
+                "data/geoip",
+                "data/geoip6",
+            )
+        }
+
+    private val FILES = payloadFiles(isWindows)
 
     /** Extracts the payload into [payloadDir] if not already there
      *  for this bundle; returns the payload root. Throws on any
@@ -40,7 +75,7 @@ object TorPayload {
     @Synchronized
     fun ensureExtracted(payloadDir: File): File {
         val marker = File(payloadDir, ".bundle")
-        val binary = File(payloadDir, "tor/tor")
+        val binary = File(payloadDir, binaryRel)
         if (marker.exists() && marker.readText().trim() == BUNDLE_MARKER && binary.exists()) {
             return payloadDir
         }
@@ -110,7 +145,7 @@ class TorDaemon private constructor(
             val socksPort = freeLoopbackPort()
             val controlPort = freeLoopbackPort()
             val dataDir = dirs.torDataDir.apply { mkdirs() }
-            val binary = File(payloadDir, "tor/tor")
+            val binary = File(payloadDir, TorPayload.binaryRel)
             val torDir = File(payloadDir, "tor")
             val pb = ProcessBuilder(
                 binary.absolutePath,
@@ -122,9 +157,14 @@ class TorDaemon private constructor(
                 "--GeoIPv6File", File(payloadDir, "data/geoip6").absolutePath,
                 "--Log", "notice file ${File(dataDir, "tor.log").absolutePath}",
             )
-            // The daemon links its OWN bundled libraries (the
-            // expert bundle ships them beside the binary).
-            pb.environment()["LD_LIBRARY_PATH"] = torDir.absolutePath
+            // On Linux the daemon links its OWN bundled libraries
+            // (the expert bundle ships them beside the binary).
+            // On Windows there is nothing to point at: tor.exe is
+            // statically linked and resolves the system DLLs it
+            // does use from its own directory + the system paths.
+            if (!TorPayload.isWindows) {
+                pb.environment()["LD_LIBRARY_PATH"] = torDir.absolutePath
+            }
             pb.redirectErrorStream(true)
             pb.redirectOutput(File(dataDir, "tor-stdout.log"))
             val process = pb.start()

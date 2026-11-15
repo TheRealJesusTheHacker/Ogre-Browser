@@ -71,4 +71,52 @@ class DesktopLogicTest {
         assertNull(HttpsPolicy.upgradedUrl("about:blank"))
         assertNull(HttpsPolicy.upgradedUrl(""))
     }
+
+    // -- Tor payload platform pins (1.0.2) --------------------------
+    // Through 1.0.1 the desktop shipped the LINUX Tor bundle in the
+    // Windows package and Tor could never start there (CreateProcess
+    // error=193). These pins hold the per-platform payload contract
+    // the build provisions and the runtime extracts.
+
+    @Test
+    fun torPayloadWindowsIsTheWindowsExpertBundle() {
+        assertEquals(
+            "tor-expert-bundle-windows-x86_64-16.0.1",
+            net.sentinelsafeguard.browserapp.tor.TorPayload.bundleMarker(true),
+        )
+        assertEquals(
+            "tor/tor.exe",
+            net.sentinelsafeguard.browserapp.tor.TorPayload.binaryRel(true),
+        )
+        // The Windows tor.exe is statically linked (import table:
+        // system DLLs + UCRT only), so the bundle ships no DLLs —
+        // the payload is the exe plus the GeoIP data.
+        assertEquals(
+            listOf("tor/tor.exe", "data/geoip", "data/geoip6"),
+            net.sentinelsafeguard.browserapp.tor.TorPayload.payloadFiles(true),
+        )
+    }
+
+    @Test
+    fun torPayloadLinuxIsTheLinuxExpertBundle() {
+        assertEquals(
+            "tor-expert-bundle-linux-x86_64-16.0.1",
+            net.sentinelsafeguard.browserapp.tor.TorPayload.bundleMarker(false),
+        )
+        assertEquals(
+            "tor/tor",
+            net.sentinelsafeguard.browserapp.tor.TorPayload.binaryRel(false),
+        )
+        assertEquals(
+            listOf(
+                "tor/tor",
+                "tor/libcrypto.so.3",
+                "tor/libssl.so.3",
+                "tor/libevent-2.1.so.7",
+                "data/geoip",
+                "data/geoip6",
+            ),
+            net.sentinelsafeguard.browserapp.tor.TorPayload.payloadFiles(false),
+        )
+    }
 }

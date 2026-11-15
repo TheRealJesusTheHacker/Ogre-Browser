@@ -51,6 +51,26 @@ jobs:
         working-directory: desktop
         run: .\gradlew.bat packageReleaseExe --stacktrace
 
+      # Route-level belt for the build's verifyTorPayload gate:
+      # the 1.0.1 package shipped the LINUX tor binary in the
+      # Windows build and Tor could never start (CreateProcess
+      # error=193, "not a valid Win32 application"). Prove the
+      # staged payload here is the Windows daemon before the
+      # installer from this run can be shipped.
+      - name: Verify the staged Tor payload is the Windows daemon
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          $tor = "build/torDist/tor-dist/tor/tor.exe"
+          if (-not (Test-Path $tor)) { throw "tor payload missing: $tor" }
+          $stream = [System.IO.File]::OpenRead($tor)
+          $head = New-Object byte[] 2
+          [void]$stream.Read($head, 0, 2)
+          $stream.Close()
+          if ($head[0] -ne 0x4D -or $head[1] -ne 0x5A) { throw "tor.exe lacks MZ magic - wrong-platform daemon" }
+          Get-ChildItem -Recurse build/torDist/tor-dist | ForEach-Object { $_.FullName }
+          Write-Host "Tor payload verified: tor.exe carries MZ (PE) magic."
+
       - name: Show the produced installer
         shell: pwsh
         run: Get-ChildItem -Recurse desktop/build/compose/binaries/main-release/exe

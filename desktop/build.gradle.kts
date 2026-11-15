@@ -9,7 +9,7 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Ogre Browser Desktop 1.0.1 — Compose Multiplatform port of the Ogre
+// Ogre Browser Desktop 1.0.2 — Compose Multiplatform port of the Ogre
 // Browser Android app.
 //
 // THE ENGINE FACT (see README.md for the full evaluation): GeckoView
@@ -25,7 +25,7 @@ plugins {
 // ---------------------------------------------------------------------------
 
 group = "net.sentinelsafeguard.browserapp"
-version = "1.0.1"
+version = "1.0.2"
 
 val jcefVersion = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
 
@@ -52,16 +52,48 @@ val sharedTests = listOf(
 )
 
 // --- Tor daemon payload -----------------------------------------------------
-// The Tor Project's expert bundle for linux-x86_64 (Tor Browser
-// 16.0.1). The tarball is fetched once into tools/ (or seeded there
-// by the build route) and ALWAYS verified against the sha256 the
-// Tor Project publishes in that release's sha256sums-signed-build.txt
-// before anything is extracted from it. Only the daemon, its three
-// bundled libraries and the GeoIP data ship — no pluggable
-// transports, no debug binaries.
-val torBundleName = "tor-expert-bundle-linux-x86_64-16.0.1.tar.gz"
-val torBundleSha256 = "7039cb16060ab22e669852e55774d894b55f25ea8bd0ab7194d3478429a58725"
+// The Tor Project's expert bundle for the BUILD HOST's platform
+// (Tor Browser 16.0.1 — Tor 0.4.9.16 on both lines). jpackage only
+// ever packages for the host OS, so the bundle is selected by host:
+// linux-x86_64 for the .deb build, windows-x86_64 for the .exe
+// build. Through 1.0.1 this block named the LINUX bundle
+// unconditionally, so the Windows package shipped a Linux ELF
+// named "tor"; on the owner's machine the app extracted it and
+// CreateProcess refused it (error=193, "%1 is not a valid Win32
+// application") — the fail-closed design held and no page loaded,
+// but Tor could never start on Windows. Per-OS provisioning here
+// plus the verifyTorPayload gate below close that class.
+// The tarball is fetched once into tools/ (or seeded there by the
+// build route) and ALWAYS verified against the sha256 the Tor
+// Project publishes in that release's sha256sums-signed-build.txt
+// before anything is extracted from it. Only the daemon, its
+// bundled libraries (Linux — the Windows tor.exe is statically
+// linked; its import table names only Windows system DLLs and the
+// UCRT, so the Windows bundle ships no DLLs) and the GeoIP data
+// ship — no pluggable transports, no debug binaries.
+val torHostOs = System.getProperty("os.name").lowercase()
+val torIsWindows = torHostOs.contains("win")
+val torPlatform = if (torIsWindows) "windows-x86_64" else "linux-x86_64"
+val torBundleName = "tor-expert-bundle-$torPlatform-16.0.1.tar.gz"
+val torBundleSha256 = if (torIsWindows) {
+    "9eed3c3ff1fe43df034ce360196c9ec95472560d77ff55614d0cd5120edea27b"
+} else {
+    "7039cb16060ab22e669852e55774d894b55f25ea8bd0ab7194d3478429a58725"
+}
 val torBundleFile = layout.projectDirectory.file("tools/$torBundleName")
+val torBinaryRel = if (torIsWindows) "tor/tor.exe" else "tor/tor"
+val torPayloadFiles = if (torIsWindows) {
+    listOf("tor/tor.exe", "data/geoip", "data/geoip6")
+} else {
+    listOf(
+        "tor/tor",
+        "tor/libcrypto.so.3",
+        "tor/libssl.so.3",
+        "tor/libevent-2.1.so.7",
+        "data/geoip",
+        "data/geoip6",
+    )
+}
 
 val fetchTorBundle = tasks.register("fetchTorBundle") {
     outputs.file(torBundleFile)
@@ -95,18 +127,54 @@ val fetchTorBundle = tasks.register("fetchTorBundle") {
 val prepareTorDist = tasks.register<Copy>("prepareTorDist") {
     dependsOn(fetchTorBundle)
     from(tarTree(torBundleFile)) {
-        include(
-            "tor/tor",
-            "tor/libcrypto.so.3",
-            "tor/libssl.so.3",
-            "tor/libevent-2.1.so.7",
-            "data/geoip",
-            "data/geoip6",
-        )
+        include(torPayloadFiles)
         eachFile { path = "tor-dist/$path" }
     }
     into(layout.buildDirectory.dir("torDist"))
 }
+
+// --- Tor payload gate -------------------------------------------------------
+// Opens the packaged payload and proves it is THIS platform's
+// daemon before anything may ship: every pinned payload file is
+// present, and the daemon binary carries the host platform's
+// magic bytes (MZ for a Windows PE, ELF for Linux). A
+// wrong-platform binary fails the build here instead of failing
+// on the owner's machine — the 1.0.1 defect this gate exists to
+// never repeat. Wired into processResources so every packaging
+// route (.deb, .exe, distributable, run) passes through it.
+val verifyTorPayload = tasks.register("verifyTorPayload") {
+    dependsOn(prepareTorDist)
+    val distDir = layout.buildDirectory.dir("torDist/tor-dist")
+    inputs.dir(distDir)
+    inputs.property("torPlatform", torPlatform)
+    doLast {
+        val root = distDir.get().asFile
+        for (rel in torPayloadFiles) {
+            check(File(root, rel).isFile) {
+                "tor payload incomplete: $rel missing from the packaged dist"
+            }
+        }
+        val binary = File(root, torBinaryRel)
+        val head = binary.inputStream().use { it.readNBytes(4) }
+        check(head.size == 4) { "tor payload binary too small: $torBinaryRel" }
+        if (torIsWindows) {
+            check(head[0] == 0x4D.toByte() && head[1] == 0x5A.toByte()) {
+                "Windows tor payload is not a PE binary (no MZ magic in " +
+                    "$torBinaryRel) — a wrong-platform daemon would ship"
+            }
+        } else {
+            check(
+                head[0] == 0x7F.toByte() && head[1] == 0x45.toByte() &&
+                    head[2] == 0x4C.toByte() && head[3] == 0x46.toByte(),
+            ) {
+                "Linux tor payload is not an ELF binary (no ELF magic in " +
+                    "$torBinaryRel) — a wrong-platform daemon would ship"
+            }
+        }
+    }
+}
+
+tasks.named("processResources") { dependsOn(verifyTorPayload) }
 
 // --- Generated string tables ------------------------------------------------
 // The desktop chrome reads the SAME EN/ES copy as the phone: the
@@ -241,17 +309,25 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
-            packageVersion = "1.0.1"
+            packageVersion = "1.0.2"
             description = "Ogre Browser — privacy-first desktop browser from Sentinel Safeguard LLC"
             vendor = "Sentinel Safeguard LLC"
+            // The package icon is the Ogre mark (concept A ogre
+            // head, owner ruling 2026-11-15) on both platforms.
+            // Windows REQUIRES the .ico form — through 1.0.1 this
+            // pointed at a PNG, which jpackage silently ignores on
+            // Windows, so the installer/taskbar showed the default
+            // placeholder icon. The .ico is generated from
+            // brand/ogre-logo-master.png by
+            // desktop/tools/generate_icons.py (committed output).
             linux {
                 packageName = "ogre-browser"
                 appCategory = "Network"
-                iconFile.set(project.file("../brand/sentinel-browser-icon-master.png"))
+                iconFile.set(project.file("../brand/ogre-logo-512.png"))
             }
             windows {
                 packageName = "Ogre Browser"
-                iconFile.set(project.file("../brand/sentinel-browser-icon-master.png"))
+                iconFile.set(project.file("packaging/ogre-logo.ico"))
                 dirChooser = true
                 menuGroup = "Sentinel Safeguard"
                 upgradeUuid = "7c2e9a41-3b6d-4f8e-a1c5-9d2b4e6f8a03"

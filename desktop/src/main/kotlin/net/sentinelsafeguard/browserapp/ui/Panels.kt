@@ -532,7 +532,7 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.0.1"),
+            Strings.fmt("dt_about_version", "1.0.2"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )
