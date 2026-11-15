@@ -298,13 +298,135 @@ jobs:
           '@
           Set-Content -Path (Join-Path $env:RUNNER_TEMP 'common-driver.ps1') -Value $driver -Encoding UTF8
           $flow = @'
-          # Ogre Browser first-launch proof flow (Windows). Dot-sources the common
-          # driver, then: launch, home render check, 60 s alive watch, Tor tab ->
-          # Start Tor -> poll tor.log / UIA up to 300 s, connections view.
+          # Ogre Browser first-launch proof flow (Windows), v3 - coordinate driven.
+          # UIAutomation sees ZERO named elements in this Compose Desktop (Skiko
+          # canvas) app (proven runs 1-2 + the Command lane), so all driving is by
+          # screenshot pixel analysis + absolute mouse coordinates, using the same
+          # SetCursorPos/mouse_event mechanics as the common driver's fallback.
+          # Tor-ready proof is file-based: tor.log "Bootstrapped 100%".
           $ErrorActionPreference = 'Continue'
           $env:PROOF_OUT = Join-Path $env:RUNNER_TEMP 'proof-out'
           . (Join-Path $env:RUNNER_TEMP 'common-driver.ps1')
 
+          # ---------------------------------------------------------------- helpers
+          function Click-At([int]$sx, [int]$sy, [string]$what) {
+            [void][W32]::SetCursorPos($sx, $sy)
+            Start-Sleep -Milliseconds 200
+            [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 90
+            [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+            Log "clicked (mouse @ $sx,$sy): $what"
+            return $true
+          }
+          function Get-WinRect {
+            $r = New-Object W32+RECT
+            [void][W32]::GetWindowRect($hwnd, [ref]$r)
+            return $r
+          }
+          function Click-Frac([double]$fx, [double]$fy, [string]$what) {
+            $r = Get-WinRect
+            $x = [int]($r.Left + $fx * ($r.Right - $r.Left))
+            $y = [int]($r.Top + $fy * ($r.Bottom - $r.Top))
+            return (Click-At $x $y $what)
+          }
+          function Click-PngPoint([int]$px, [int]$py, [string]$what) {
+            $r = Get-WinRect
+            return (Click-At ($r.Left + $px) ($r.Top + $py) $what)
+          }
+
+          # One step-2 pass over a screenshot: luminance stats + bright-green
+          # clusters (the app's accent: logo line art, button labels, filled
+          # buttons). A pixel counts as accent-green when G>=120, G-R>=50, G-B>=30.
+          function Analyze-Png([string]$path) {
+            $bmp = [System.Drawing.Bitmap]::FromFile($path)
+            $W = $bmp.Width; $H = $bmp.Height
+            $sum = 0.0; $sum2 = 0.0; $n = 0
+            $cell = 12
+            $cells = @{}
+            for ($y = 0; $y -lt $H; $y += 2) {
+              for ($x = 0; $x -lt $W; $x += 2) {
+                $c = $bmp.GetPixel($x, $y)
+                $v = ($c.R + $c.G + $c.B) / 3.0
+                $sum += $v; $sum2 += $v * $v; $n++
+                if ($c.G -ge 120 -and ($c.G - $c.R) -ge 50 -and ($c.G - $c.B) -ge 30) {
+                  $key = ([int]($x / $cell)).ToString() + ',' + ([int]($y / $cell)).ToString()
+                  if ($cells.ContainsKey($key)) {
+                    $e = $cells[$key]; $e[0]++; $e[1] += $x; $e[2] += $y; $cells[$key] = $e
+                  } else { $cells[$key] = @(1, $x, $y) }
+                }
+              }
+            }
+            $bmp.Dispose()
+            $mean = $sum / $n; $var = ($sum2 / $n) - ($mean * $mean)
+            $sd = [Math]::Sqrt([Math]::Max(0.0, $var))
+            # Flood-fill occupied cells (count>=2), 8-connectivity.
+            $occ = @{}
+            foreach ($k in $cells.Keys) { if ($cells[$k][0] -ge 2) { $occ[$k] = $true } }
+            $seen = @{}; $clusters = @()
+            foreach ($k in @($occ.Keys)) {
+              if ($seen.ContainsKey($k)) { continue }
+              $queue = New-Object System.Collections.Queue
+              $queue.Enqueue($k); $seen[$k] = $true
+              $cnt = 0; $sx = 0; $sy = 0; $minX = 99999; $maxX = -1; $minY = 99999; $maxY = -1
+              while ($queue.Count -gt 0) {
+                $cur = $queue.Dequeue()
+                $e = $cells[$cur]; $cnt += $e[0]; $sx += $e[1]; $sy += $e[2]
+                $parts = $cur.Split(','); $cx = [int]$parts[0]; $cy = [int]$parts[1]
+                $px0 = $cx * $cell; $py0 = $cy * $cell
+                if ($px0 -lt $minX) { $minX = $px0 }; if ($px0 -gt $maxX) { $maxX = $px0 }
+                if ($py0 -lt $minY) { $minY = $py0 }; if ($py0 -gt $maxY) { $maxY = $py0 }
+                for ($dx = -1; $dx -le 1; $dx++) {
+                  for ($dy = -1; $dy -le 1; $dy++) {
+                    if ($dx -eq 0 -and $dy -eq 0) { continue }
+                    $nk = ($cx + $dx).ToString() + ',' + ($cy + $dy).ToString()
+                    if ($occ.ContainsKey($nk) -and -not $seen.ContainsKey($nk)) {
+                      $seen[$nk] = $true; $queue.Enqueue($nk)
+                    }
+                  }
+                }
+              }
+              if ($cnt -ge 6) {
+                $clusters += [PSCustomObject]@{
+                  Count = $cnt; CX = [int]($sx / $cnt); CY = [int]($sy / $cnt)
+                  MinX = $minX; MaxX = $maxX; MinY = $minY; MaxY = $maxY
+                  FX = ($sx / $cnt) / $W; FY = ($sy / $cnt) / $H
+                }
+              }
+            }
+            return [PSCustomObject]@{ W = $W; H = $H; Stdev = $sd; Clusters = $clusters }
+          }
+
+          # Group text clusters in a band into label groups (merge horizontal
+          # neighbours), sorted left to right.
+          function Get-LabelGroups($analysis, [double]$fyMin, [double]$fyMax, [int]$maxCount) {
+            $band = @($analysis.Clusters | Where-Object { $_.FY -ge $fyMin -and $_.FY -le $fyMax -and $_.Count -le $maxCount } | Sort-Object CX)
+            $groups = @()
+            foreach ($cl in $band) {
+              if ($groups.Count -gt 0) {
+                $g = $groups[$groups.Count - 1]
+                if (($cl.MinX - $g.MaxX) -le 30 -and [Math]::Abs($cl.CY - $g.CY) -le 18) {
+                  $tot = $g.Count + $cl.Count
+                  $g.CX = [int](($g.CX * $g.Count + $cl.CX * $cl.Count) / $tot)
+                  $g.CY = [int](($g.CY * $g.Count + $cl.CY * $cl.Count) / $tot)
+                  $g.Count = $tot
+                  if ($cl.MaxX -gt $g.MaxX) { $g.MaxX = $cl.MaxX }
+                  if ($cl.MinX -lt $g.MinX) { $g.MinX = $cl.MinX }
+                  $g.FX = $g.CX / $analysis.W; $g.FY = $g.CY / $analysis.H
+                  continue
+                }
+              }
+              $groups += [PSCustomObject]@{ Count = $cl.Count; CX = $cl.CX; CY = $cl.CY; MinX = $cl.MinX; MaxX = $cl.MaxX; FX = $cl.FX; FY = $cl.FY }
+            }
+            return $groups
+          }
+          function Log-Clusters($analysis, [string]$tag) {
+            $top = $analysis.Clusters | Sort-Object Count -Descending | Select-Object -First 14
+            foreach ($c in $top) {
+              Log ("cluster[{0}] count={1} at fx={2:N3} fy={3:N3} px=({4},{5})" -f $tag, $c.Count, $c.FX, $c.FY, $c.CX, $c.CY)
+            }
+          }
+
+          # ---------------------------------------------------------------- launch
           $exeFile = Join-Path $env:RUNNER_TEMP 'app-exe.txt'
           $appExe = $null
           if (Test-Path $exeFile) { $appExe = (Get-Content $exeFile -Raw).Trim() }
@@ -317,11 +439,8 @@ jobs:
           $launcher = Start-Process -FilePath $appExe -PassThru
           Result 'launched_pid' $launcher.Id
 
-          # The jpackage launcher spawns the real app in a child process with the
-          # same image name, and the launcher's own MainWindowHandle stays zero
-          # (run 1: the home page rendered on screen while the launcher pid never
-          # owned a window). Adopt whichever same-name process owns the window.
-          # First launch extracts CEF natives (~157 MB): allow up to 120 s.
+          # The jpackage launcher spawns the real app in a same-name child process
+          # and never owns the window itself (run 1). Adopt the window owner.
           $proc = $null; $hwnd = [IntPtr]::Zero
           $winSw = [System.Diagnostics.Stopwatch]::StartNew()
           while ($winSw.Elapsed.TotalSeconds -lt 120 -and $hwnd -eq [IntPtr]::Zero) {
@@ -334,22 +453,6 @@ jobs:
                 }
               } catch {}
             }
-            if ($hwnd -eq [IntPtr]::Zero) {
-              try {
-                $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
-                $cond = New-Object System.Windows.Automation.PropertyCondition(
-                  [System.Windows.Automation.AutomationElement]::NameProperty, 'Ogre Browser')
-                $win = $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
-                if ($win) {
-                  $h = [IntPtr]$win.Current.NativeWindowHandle
-                  $wpid = $win.Current.ProcessId
-                  if ($h -ne [IntPtr]::Zero) {
-                    $hwnd = $h
-                    $proc = Get-Process -Id $wpid -ErrorAction SilentlyContinue
-                  }
-                }
-              } catch {}
-            }
             if ($hwnd -eq [IntPtr]::Zero) { Start-Sleep -Seconds 2 }
           }
           if ($hwnd -eq [IntPtr]::Zero -or -not $proc) {
@@ -357,7 +460,6 @@ jobs:
             Result 'window' 'false'
             [void](Save-FullShot '00-no-window.png')
             Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue | ForEach-Object {
-              Log "leftover Ogre Browser pid $($_.Id) mainWindowHandle=$($_.MainWindowHandle)"
               try { $_.Kill() } catch {}
             }
             exit 1
@@ -367,45 +469,48 @@ jobs:
           Result 'window' 'true'
           Focus-Window $hwnd
 
-          # Wait for the home surface to render: poll UIA for the New Tor tab button
-          # (or the home tagline) for up to 90 s while the engine finishes starting.
-          $homeSeen = $false
+          # ------------------------------------------------------- home render wait
+          # Poll screenshots until the home page is rendered: bright-green logo
+          # pixels in the centre box + non-blank variance. Up to 90 s (CEF extract).
+          $tmpShot = Join-Path $env:RUNNER_TEMP 'settle.png'
+          $homeRendered = $false; $logoGreen = 0; $shotSd = 0.0
           $settle = [System.Diagnostics.Stopwatch]::StartNew()
           while ($settle.Elapsed.TotalSeconds -lt 90) {
             if ($proc.HasExited) { break }
             $proc.Refresh()
             if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
-            try {
-              $r0 = Get-Uia $hwnd
-              if ((Find-Uia $r0 'New Tor tab') -or (Find-UiaLike $r0 'Private by design')) { $homeSeen = $true; break }
-            } catch {}
-            Start-Sleep -Seconds 3
+            Focus-Window $hwnd
+            $p = Save-Shot 'settle-tmp.png' $hwnd
+            if ($p) {
+              try {
+                $an = Analyze-Png $p
+                $shotSd = $an.Stdev
+                $logoGreen = 0
+                foreach ($cl in $an.Clusters) {
+                  if ($cl.FX -ge 0.36 -and $cl.FX -le 0.64 -and $cl.FY -ge 0.24 -and $cl.FY -le 0.66) { $logoGreen += $cl.Count }
+                }
+                Log "settle poll: stdev=$([Math]::Round($shotSd,1)) logoGreen=$logoGreen clusters=$($an.Clusters.Count)"
+                if ($shotSd -ge 10 -and $logoGreen -ge 100) { $homeRendered = $true; break }
+              } catch { Log "settle analysis failed: $_" }
+            }
+            Start-Sleep -Seconds 5
           }
-          Log "home settle: uia-home-seen=$homeSeen after $([int]$settle.Elapsed.TotalSeconds)s"
+          Log "home settle done: rendered=$homeRendered after $([int]$settle.Elapsed.TotalSeconds)s"
           Start-Sleep -Seconds 2
           Focus-Window $hwnd
           [void](Save-Shot '01-main.png' $hwnd)
-          $root = Get-Uia $hwnd
-          $lines01 = Dump-Uia $root 'uia-01.txt'
-          $joined01 = $lines01 -join "`n"
-          $homeRendered = [bool]($homeSeen -or ($joined01 -match 'New Tor tab') -or ($joined01 -match 'Ogre Browser'))
-          # Blank-window guard: a uniform screenshot means nothing rendered.
-          try {
-            $bmp = [System.Drawing.Bitmap]::FromFile((Join-Path $script:OutDir '01-main.png'))
-            $sum = 0.0; $sum2 = 0.0; $n = 0
-            for ($x = 0; $x -lt $bmp.Width; $x += 16) {
-              for ($y = 0; $y -lt $bmp.Height; $y += 16) {
-                $c = $bmp.GetPixel($x, $y); $v = ($c.R + $c.G + $c.B) / 3.0
-                $sum += $v; $sum2 += $v * $v; $n++
-              }
-            }
-            $mean = $sum / $n; $var = ($sum2 / $n) - ($mean * $mean)
-            $sd = [Math]::Sqrt([Math]::Max(0.0, $var))
-            Result 'shot01_pixel_stdev' ([Math]::Round($sd, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture))
-            if ($sd -lt 2) { Log 'screenshot 01 looks blank (near-zero pixel variance)'; $homeRendered = $false }
-            $bmp.Dispose()
-          } catch { Log "pixel stats failed: $_" }
+          $an01 = Analyze-Png (Join-Path $script:OutDir '01-main.png')
+          Log-Clusters $an01 'home'
+          $logoGreen = 0
+          foreach ($cl in $an01.Clusters) {
+            if ($cl.FX -ge 0.36 -and $cl.FX -le 0.64 -and $cl.FY -ge 0.24 -and $cl.FY -le 0.66) { $logoGreen += $cl.Count }
+          }
+          if (-not $homeRendered) { $homeRendered = [bool]($an01.Stdev -ge 10 -and $logoGreen -ge 100) }
+          Result 'shot01_pixel_stdev' ([Math]::Round($an01.Stdev, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture))
+          Result 'shot01_logo_green_px' $logoGreen
           Result 'home_rendered' $homeRendered.ToString().ToLower()
+          # One UIA dump for the record (expected: 0 named elements - Skiko canvas).
+          try { [void](Dump-Uia (Get-Uia $hwnd) 'uia-01.txt') } catch {}
 
           $alive = Watch-Alive $proc 60 'post-launch'
           Result 'alive_60s' $alive.ToString().ToLower()
@@ -414,50 +519,40 @@ jobs:
             exit 1
           }
 
-          # --- New Tor tab -----------------------------------------------------------
+          # ------------------------------------------------------------- Tor start
           $proc.Refresh()
           if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
           Focus-Window $hwnd
-          $root = Get-Uia $hwnd
-          $torTabBtn = $null
-          for ($i = 0; $i -lt 10 -and -not $torTabBtn; $i++) {
-            $torTabBtn = Find-Uia $root 'New Tor tab'
-            if (-not $torTabBtn) { $torTabBtn = Find-UiaLike $root 'New Tor tab' }
-            if (-not $torTabBtn) { Start-Sleep -Seconds 2; $root = Get-Uia $hwnd }
+          # Click "New Tor tab": detect the home button-row label groups, pick the
+          # one nearest fx=0.464 (measured on the run-2 maximized home screenshot);
+          # fall back to the measured fraction.
+          $groups = @(Get-LabelGroups $an01 0.68 0.88 1500)
+          foreach ($g in $groups) { Log ("home button group: count={0} fx={1:N3} fy={2:N3}" -f $g.Count, $g.FX, $g.FY) }
+          $target = $null; $best = 99.0
+          foreach ($g in $groups) {
+            $d = [Math]::Abs($g.FX - 0.464)
+            if ($d -lt $best) { $best = $d; $target = $g }
           }
-          $clickedTab = Click-El $torTabBtn 'New Tor tab'
+          $clickedTab = $false
+          if ($target -and $best -le 0.09) {
+            $clickedTab = Click-PngPoint $target.CX $target.CY 'New Tor tab (detected label)'
+            Result 'new_tor_tab_click_px' "$($target.CX),$($target.CY)"
+          } else {
+            Log 'New Tor tab label not detected; using measured fraction fallback'
+            $clickedTab = Click-Frac 0.464 0.773 'New Tor tab (fraction fallback)'
+            Result 'new_tor_tab_click_px' 'fraction-0.464,0.773'
+          }
           Result 'new_tor_tab_clicked' $clickedTab.ToString().ToLower()
-          if (-not $clickedTab) {
-            [void](Dump-Uia $root 'uia-tor-tab-missing.txt')
-            [void](Save-FullShot '02-no-tor-tab.png')
-            exit 1
-          }
-          Start-Sleep -Seconds 3
+          Start-Sleep -Seconds 4
           $proc.Refresh()
           if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
           Focus-Window $hwnd
-          $root = Get-Uia $hwnd
-          [void](Dump-Uia $root 'uia-02-tor-tab.txt')
-
-          # --- Start Tor -------------------------------------------------------------
-          $startBtn = $null
-          for ($i = 0; $i -lt 15 -and -not $startBtn; $i++) {
-            $startBtn = Find-Uia $root 'Start Tor'
-            if (-not $startBtn) { $startBtn = Find-UiaLike $root 'Start Tor' }
-            if (-not $startBtn) { Start-Sleep -Seconds 2; $root = Get-Uia $hwnd }
-          }
-          $clickedStart = Click-El $startBtn 'Start Tor'
-          Result 'start_tor_clicked' $clickedStart.ToString().ToLower()
-          if (-not $clickedStart) {
-            [void](Dump-Uia $root 'uia-start-tor-missing.txt')
-            [void](Save-FullShot '02-no-start-tor.png')
-            exit 1
-          }
-          Start-Sleep -Seconds 2
           [void](Save-Shot '02-tor-starting.png' $hwnd)
-          [void](Dump-Uia (Get-Uia $hwnd) 'uia-02b-tor-starting.txt')
 
-          # --- Poll for Tor ready (up to 300 s) --------------------------------------
+          # Source truth (BrowserController.newTab): "New Tor tab" while Tor is off
+          # STARTS Tor itself and opens the Tor panel - there may be no separate
+          # Start Tor click. Verify via tor.log; only if Tor is not starting after
+          # 15 s, look for a Start Tor button and click it by coordinates.
           $torLogCandidates = @(
             (Join-Path $env:USERPROFILE '.local\share\ogre-browser\tor\data\tor.log'),
             (Join-Path $HOME '.local\share\ogre-browser\tor\data\tor.log')
@@ -471,40 +566,74 @@ jobs:
             }
             return $torLogCandidates[0]
           }
-          $torReady = $false; $logBoot = $false; $uiaConnected = $false; $lastPct = -1
+          function Get-LastBootstrap {
+            $lp = Get-TorLogPath
+            if (-not (Test-Path $lp)) { return -1 }
+            $pct = -1
+            try {
+              foreach ($line in (Get-Content $lp -Tail 80 -ErrorAction SilentlyContinue)) {
+                if ($line -match 'Bootstrapped (\d+)%') { $p = [int]$Matches[1]; if ($p -gt $pct) { $pct = $p } }
+              }
+            } catch {}
+            return $pct
+          }
+          $startMode = 'none'
+          $probe = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($probe.Elapsed.TotalSeconds -lt 15) {
+            if ((Get-LastBootstrap) -ge 0) { $startMode = 'auto'; break }
+            Start-Sleep -Seconds 3
+          }
+          if ($startMode -eq 'auto') {
+            Log 'Tor is starting on its own (New Tor tab action starts Tor - BrowserController.newTab)'
+            Result 'start_tor_mode' 'auto-via-new-tor-tab'
+          } else {
+            Log 'no tor.log bootstrap after 15 s; looking for a Start Tor button'
+            $an02 = Analyze-Png (Join-Path $script:OutDir '02-tor-starting.png')
+            Log-Clusters $an02 'tor-surface'
+            $big = $an02.Clusters | Where-Object { $_.FY -ge 0.40 -and $_.FY -le 0.80 -and $_.Count -ge 500 } | Sort-Object Count -Descending | Select-Object -First 1
+            if ($big) {
+              [void](Click-PngPoint $big.CX $big.CY 'Start Tor (filled button blob)')
+              Result 'start_tor_click_px' "$($big.CX),$($big.CY)"
+            } else {
+              $sg = @(Get-LabelGroups $an02 0.42 0.78 1500)
+              foreach ($g in $sg) { Log ("tor-surface label group: count={0} fx={1:N3} fy={2:N3}" -f $g.Count, $g.FX, $g.FY) }
+              if ($sg.Count -ge 1) {
+                [void](Click-PngPoint $sg[0].CX $sg[0].CY 'Start Tor (left label of surface row)')
+                Result 'start_tor_click_px' "$($sg[0].CX),$($sg[0].CY)"
+              } else {
+                [void](Click-Frac 0.44 0.575 'Start Tor (fraction fallback)')
+                Result 'start_tor_click_px' 'fraction-0.44,0.575'
+              }
+            }
+            $startMode = 'clicked'
+            Result 'start_tor_mode' 'coordinate-click'
+            Start-Sleep -Seconds 3
+            [void](Save-Shot '02b-tor-after-start-click.png' $hwnd)
+          }
+
+          # ---------------------------------------------------------- Tor ready poll
+          $torReady = $false; $lastPct = -1; $midShotDone = $false
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
           while ($sw.Elapsed.TotalSeconds -lt 300) {
             if ($proc.HasExited) { Log 'app exited during Tor connect'; break }
-            $lp = Get-TorLogPath
-            if (Test-Path $lp) {
-              try {
-                $tail = Get-Content $lp -Tail 80 -ErrorAction SilentlyContinue
-                foreach ($line in $tail) {
-                  if ($line -match 'Bootstrapped (\d+)%') {
-                    $p = [int]$Matches[1]
-                    if ($p -gt $lastPct) { $lastPct = $p }
-                  }
-                }
-                if (($tail -join "`n") -match 'Bootstrapped 100%') { $logBoot = $true }
-              } catch {}
-            }
-            try {
+            $lastPct = Get-LastBootstrap
+            if ($lastPct -ge 100) { $torReady = $true; break }
+            if (-not $midShotDone -and $sw.Elapsed.TotalSeconds -ge 45) {
+              $midShotDone = $true
               $proc.Refresh()
               if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
-              $r = Get-Uia $hwnd
-              if (Find-UiaLike $r 'Tor connected') { $uiaConnected = $true }
-            } catch {}
-            if ($logBoot -or $uiaConnected) { $torReady = $true; break }
+              Focus-Window $hwnd
+              [void](Save-Shot '02c-tor-progress.png' $hwnd)
+              Log "mid-poll screenshot at bootstrap $lastPct%"
+            }
             Start-Sleep -Seconds 5
           }
-          $proofHow = 'none'
-          if ($logBoot -and $uiaConnected) { $proofHow = 'tor.log Bootstrapped 100% + UIA Tor connected' }
-          elseif ($logBoot) { $proofHow = 'tor.log Bootstrapped 100%' }
-          elseif ($uiaConnected) { $proofHow = 'UIA Tor connected' }
+          $lastPct = Get-LastBootstrap
+          if ($lastPct -ge 100) { $torReady = $true }
           Result 'tor_ready' $torReady.ToString().ToLower()
-          Result 'tor_proof' $proofHow
+          Result 'tor_proof' $(if ($torReady) { 'tor.log Bootstrapped 100%' } else { 'none' })
           Result 'tor_last_bootstrap_pct' $lastPct
-          Log "tor poll done: ready=$torReady how=$proofHow lastPct=$lastPct after $([int]$sw.Elapsed.TotalSeconds)s"
+          Log "tor poll done: ready=$torReady lastPct=$lastPct after $([int]$sw.Elapsed.TotalSeconds)s"
 
           $lp = Get-TorLogPath
           if (Test-Path $lp) {
@@ -519,56 +648,64 @@ jobs:
           $proc.Refresh()
           if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
           Focus-Window $hwnd
+          Start-Sleep -Seconds 2
           if ($torReady) {
-            Start-Sleep -Seconds 2
             [void](Save-Shot '03-tor-connected.png' $hwnd)
           } else {
             [void](Save-Shot '03-tor-timeout.png' $hwnd)
           }
-          $root = Get-Uia $hwnd
-          [void](Dump-Uia $root 'uia-03.txt')
 
-          # --- Tor connections view ----------------------------------------------------
-          $connShown = $false; $connPopulated = $false
+          # ------------------------------------------------------- Tor connections
+          $connClicked = $false
           if ($torReady) {
-            $root = Get-Uia $hwnd
-            $connBtn = Find-Uia $root 'Tor connections'
-            $clickedConn = Click-El $connBtn 'Tor connections'
-            if (-not $clickedConn) {
-              # Once Tor is ready the viewport leaves the Tor status surface; the
-              # toolbar Tor pill (labelled Tor connected) reopens it.
-              $pill = Find-Uia $root 'Tor connected'
-              if (Click-El $pill 'Tor status pill') {
-                Start-Sleep -Seconds 2
-                $root = Get-Uia $hwnd
-                $connBtn = Find-Uia $root 'Tor connections'
-                $clickedConn = Click-El $connBtn 'Tor connections (via Tor panel)'
+            $an03 = Analyze-Png (Join-Path $script:OutDir '03-tor-connected.png')
+            Log-Clusters $an03 'ready'
+            $logoAtReady = 0
+            foreach ($cl in $an03.Clusters) {
+              if ($cl.FX -ge 0.36 -and $cl.FX -le 0.64 -and $cl.FY -ge 0.24 -and $cl.FY -le 0.66) { $logoAtReady += $cl.Count }
+            }
+            $panelOpen = $logoAtReady -lt 100
+            Result 'ready_view' $(if ($panelOpen) { 'tor-panel' } else { 'tor-tab-home' })
+            if (-not $panelOpen) {
+              # Tor tab home view: reopen the Tor panel via the toolbar Tor pill
+              # (labelled with the Tor status, in the tab strip at the top).
+              [void](Click-Frac 0.43 0.075 'Tor status pill (reopen Tor panel)')
+              Start-Sleep -Seconds 3
+              $proc.Refresh()
+              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+              Focus-Window $hwnd
+              [void](Save-Shot '03b-tor-panel-reopened.png' $hwnd)
+              $an03 = Analyze-Png (Join-Path $script:OutDir '03b-tor-panel-reopened.png')
+              Log-Clusters $an03 'panel-reopened'
+            }
+            # The Tor status surface row: [Stop Tor] [Tor connections]; pick the
+            # label group right of centre in the surface band.
+            $cg = @(Get-LabelGroups $an03 0.42 0.78 1500)
+            foreach ($g in $cg) { Log ("ready-surface label group: count={0} fx={1:N3} fy={2:N3}" -f $g.Count, $g.FX, $g.FY) }
+            $connTarget = $null; $bestD = 99.0
+            foreach ($g in $cg) {
+              if ($g.FX -ge 0.50 -and $g.FX -le 0.72) {
+                $d = [Math]::Abs($g.FX - 0.585)
+                if ($d -lt $bestD) { $bestD = $d; $connTarget = $g }
               }
             }
-            Result 'tor_connections_clicked' $clickedConn.ToString().ToLower()
-            Start-Sleep -Seconds 6
+            if ($connTarget) {
+              $connClicked = Click-PngPoint $connTarget.CX $connTarget.CY 'Tor connections (detected label)'
+              Result 'tor_connections_click_px' "$($connTarget.CX),$($connTarget.CY)"
+            } else {
+              Log 'Tor connections label not detected; fraction fallback'
+              $connClicked = Click-Frac 0.585 0.575 'Tor connections (fraction fallback)'
+              Result 'tor_connections_click_px' 'fraction-0.585,0.575'
+            }
+            Start-Sleep -Seconds 8
             $proc.Refresh()
             if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
             Focus-Window $hwnd
-            $root = Get-Uia $hwnd
             [void](Save-Shot '04-tor-connections.png' $hwnd)
-            $lines04 = Dump-Uia $root 'uia-04-connections.txt'
-            $j04 = $lines04 -join "`n"
-            if ($j04 -match 'Tor connections') { $connShown = $true }
-            if ($j04 -match 'Circuit \d+') { $connPopulated = $true }
-            if ($connShown -and -not $connPopulated) {
-              Start-Sleep -Seconds 6
-              $root = Get-Uia $hwnd
-              [void](Save-Shot '04-tor-connections.png' $hwnd)
-              $lines04 = Dump-Uia $root 'uia-04-connections.txt'
-              if (($lines04 -join "`n") -match 'Circuit \d+') { $connPopulated = $true }
-            }
           }
-          Result 'connections_shown' $connShown.ToString().ToLower()
-          Result 'connections_populated' $connPopulated.ToString().ToLower()
+          Result 'tor_connections_clicked' $connClicked.ToString().ToLower()
 
-          # --- Close + verdict ---------------------------------------------------------
-          try { [void](Dump-Uia (Get-Uia $hwnd) 'uia-final.txt') } catch {}
+          # ------------------------------------------------------------ close + end
           try { [void]$proc.CloseMainWindow() } catch {}
           if (-not $proc.HasExited) {
             $closed = $proc.WaitForExit(10000)
@@ -577,7 +714,6 @@ jobs:
               Log 'app force-stopped after CloseMainWindow timeout'
             } else { Log 'app closed gracefully' }
           } else { Log 'app already exited at close time' }
-          # Hygiene: no Ogre process (launcher or child) may outlive the proof.
           Start-Sleep -Seconds 2
           Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue | ForEach-Object {
             Log "cleanup: stopping leftover Ogre Browser pid $($_.Id)"
