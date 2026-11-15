@@ -36,6 +36,7 @@ jobs:
       EXPECTED_SHA256: 0e6f2d5b6f3662a0a2c7fdfa7e7f9c7559c3de26c1a35ddb89c4f0c35e478c74
       EXPECTED_SIZE: "209941642"
       OUT: proof-out
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v4
 
@@ -105,11 +106,17 @@ jobs:
         if: steps.probe.outputs.kvm_ok == 'true'
         run: |
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          emulator -list-avds | tee -a "$OUT/platform.txt"
           nohup emulator -avd ogre -no-window -gpu swiftshader_indirect \
             -no-snapshot -no-snapshot-save -no-audio -no-boot-anim \
             -memory 4096 -cores 4 > "$OUT/emulator.log" 2>&1 &
           echo "emulator_pid=$!"
-          adb wait-for-device
+          sleep 20
+          if ! pgrep -f "emulator -avd ogre" > /dev/null; then
+            echo "EMULATOR DIED AT LAUNCH"; cat "$OUT/emulator.log"; exit 1
+          fi
+          timeout 600 adb wait-for-device || {
+            echo "ADB WAIT TIMEOUT"; tail -50 "$OUT/emulator.log"; exit 1; }
           DEADLINE=$((SECONDS + 1200))
           while [ $SECONDS -lt $DEADLINE ]; do
             BOOT=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
