@@ -37,6 +37,7 @@ jobs:
       EXPECTED_SIZE: "209941642"
       OUT: proof-out
       ANDROID_AVD_HOME: /home/runner/.android/avd
+      ANDROID_SDK_HOME: /home/runner
     steps:
       - uses: actions/checkout@v4
 
@@ -106,6 +107,21 @@ jobs:
         if: steps.probe.outputs.kvm_ok == 'true'
         run: |
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          # avdmanager on this cmdline-tools build writes AVDs under
+          # ~/.config/.android/avd regardless of ANDROID_AVD_HOME;
+          # reconcile: copy the AVD into the emulator search path.
+          if [ ! -f "$ANDROID_AVD_HOME/ogre.ini" ]; then
+            FOUND=$(find "$HOME" -name "ogre.ini" -path "*avd*" 2>/dev/null | head -1)
+            echo "avd_reconcile found=$FOUND" | tee -a "$OUT/platform.txt"
+            if [ -n "$FOUND" ]; then
+              SRC_DIR=$(dirname "$FOUND")
+              mkdir -p "$ANDROID_AVD_HOME"
+              cp "$FOUND" "$ANDROID_AVD_HOME/ogre.ini"
+              cp -r "$SRC_DIR/ogre.avd" "$ANDROID_AVD_HOME/ogre.avd"
+              sed -i "s|^path=.*|path=$ANDROID_AVD_HOME/ogre.avd|" "$ANDROID_AVD_HOME/ogre.ini" || true
+            fi
+          fi
+          ls -la "$ANDROID_AVD_HOME" | tee -a "$OUT/platform.txt"
           emulator -list-avds | tee -a "$OUT/platform.txt"
           nohup emulator -avd ogre -no-window -gpu swiftshader_indirect \
             -no-snapshot -no-snapshot-save -no-audio -no-boot-anim \
