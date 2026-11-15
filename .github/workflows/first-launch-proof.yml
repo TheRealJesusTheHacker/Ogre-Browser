@@ -298,12 +298,15 @@ jobs:
           '@
           Set-Content -Path (Join-Path $env:RUNNER_TEMP 'common-driver.ps1') -Value $driver -Encoding UTF8
           $flow = @'
-          # Ogre Browser first-launch proof flow (Windows), v3 - coordinate driven.
+          # Ogre Browser first-launch proof flow (Windows), v4 - coordinate driven
+          # + app-state aware.
           # UIAutomation sees ZERO named elements in this Compose Desktop (Skiko
-          # canvas) app (proven runs 1-2 + the Command lane), so all driving is by
-          # screenshot pixel analysis + absolute mouse coordinates, using the same
-          # SetCursorPos/mouse_event mechanics as the common driver's fallback.
-          # Tor-ready proof is file-based: tor.log "Bootstrapped 100%".
+          # canvas) app (proven runs 1-3), so driving is by screenshot pixel
+          # analysis + absolute mouse coordinates (the common driver's mouse
+          # mechanics). Tor proof is two-sided: the daemon's tor.log bootstrap AND
+          # the app's own Tor state as rendered (run 3: tor.log hit 100% while the
+          # app showed "Tor failed" at the Tor-routing-setup stage - the daemon
+          # alone is NOT the app's READY state).
           $ErrorActionPreference = 'Continue'
           $env:PROOF_OUT = Join-Path $env:RUNNER_TEMP 'proof-out'
           . (Join-Path $env:RUNNER_TEMP 'common-driver.ps1')
@@ -333,14 +336,20 @@ jobs:
             $r = Get-WinRect
             return (Click-At ($r.Left + $px) ($r.Top + $py) $what)
           }
+          function Refresh-Hwnd {
+            $proc.Refresh()
+            if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $script:hwnd = $proc.MainWindowHandle }
+          }
 
-          # One step-2 pass over a screenshot: luminance stats + bright-green
-          # clusters (the app's accent: logo line art, button labels, filled
-          # buttons). A pixel counts as accent-green when G>=120, G-R>=50, G-B>=30.
+          # One step-2 pass over a screenshot: luminance stats, bright-green
+          # clusters (accent: logo line art, button labels, filled buttons),
+          # amber failure-text count, and a progress-bar flag.
+          # Accent-green: G>=120, G-R>=50, G-B>=30. Amber: R>=150, G>=80, B<=100,
+          # R-B>=70 (sampled only in the fy 0.30-0.60 band where failure text sits).
           function Analyze-Png([string]$path) {
             $bmp = [System.Drawing.Bitmap]::FromFile($path)
             $W = $bmp.Width; $H = $bmp.Height
-            $sum = 0.0; $sum2 = 0.0; $n = 0
+            $sum = 0.0; $sum2 = 0.0; $n = 0; $amber = 0
             $cell = 12
             $cells = @{}
             for ($y = 0; $y -lt $H; $y += 2) {
@@ -354,12 +363,13 @@ jobs:
                     $e = $cells[$key]; $e[0]++; $e[1] += $x; $e[2] += $y; $cells[$key] = $e
                   } else { $cells[$key] = @(1, $x, $y) }
                 }
+                $fy = $y / $H
+                if ($fy -ge 0.30 -and $fy -le 0.60 -and $c.R -ge 150 -and $c.G -ge 80 -and $c.B -le 100 -and ($c.R - $c.B) -ge 70) { $amber++ }
               }
             }
             $bmp.Dispose()
             $mean = $sum / $n; $var = ($sum2 / $n) - ($mean * $mean)
             $sd = [Math]::Sqrt([Math]::Max(0.0, $var))
-            # Flood-fill occupied cells (count>=2), 8-connectivity.
             $occ = @{}
             foreach ($k in $cells.Keys) { if ($cells[$k][0] -ge 2) { $occ[$k] = $true } }
             $seen = @{}; $clusters = @()
@@ -393,11 +403,19 @@ jobs:
                 }
               }
             }
-            return [PSCustomObject]@{ W = $W; H = $H; Stdev = $sd; Clusters = $clusters }
+            $bar = $false
+            foreach ($cl in $clusters) {
+              if (($cl.MaxX - $cl.MinX) -ge 50 -and ($cl.MaxY - $cl.MinY) -le 16 -and $cl.FY -ge 0.36 -and $cl.FY -le 0.50) { $bar = $true }
+            }
+            return [PSCustomObject]@{ W = $W; H = $H; Stdev = $sd; Clusters = $clusters; Amber = $amber; ProgressBar = $bar }
           }
-
-          # Group text clusters in a band into label groups (merge horizontal
-          # neighbours), sorted left to right.
+          function Get-LogoGreen($analysis) {
+            $g = 0
+            foreach ($cl in $analysis.Clusters) {
+              if ($cl.Count -ge 150 -and $cl.Count -le 700 -and $cl.FX -ge 0.42 -and $cl.FX -le 0.58 -and $cl.FY -ge 0.28 -and $cl.FY -le 0.58) { $g += $cl.Count }
+            }
+            return $g
+          }
           function Get-LabelGroups($analysis, [double]$fyMin, [double]$fyMax, [int]$maxCount) {
             $band = @($analysis.Clusters | Where-Object { $_.FY -ge $fyMin -and $_.FY -le $fyMax -and $_.Count -le $maxCount } | Sort-Object CX)
             $groups = @()
@@ -424,6 +442,15 @@ jobs:
             foreach ($c in $top) {
               Log ("cluster[{0}] count={1} at fx={2:N3} fy={3:N3} px=({4},{5})" -f $tag, $c.Count, $c.FX, $c.FY, $c.CX, $c.CY)
             }
+            Log "analysis[$tag]: stdev=$([Math]::Round($analysis.Stdev,1)) amber=$($analysis.Amber) progressBar=$($analysis.ProgressBar) logoGreen=$(Get-LogoGreen $analysis)"
+          }
+
+          # Tor app-state classification from one analysis + daemon bootstrap pct.
+          function Classify-Tor($analysis, [int]$pct) {
+            if ($analysis.Amber -ge 20) { return 'failed' }
+            if ($pct -ge 100 -and -not $analysis.ProgressBar) { return 'ready' }
+            if ($pct -ge 0 -or $analysis.ProgressBar) { return 'starting' }
+            return 'unknown'
           }
 
           # ---------------------------------------------------------------- launch
@@ -439,8 +466,6 @@ jobs:
           $launcher = Start-Process -FilePath $appExe -PassThru
           Result 'launched_pid' $launcher.Id
 
-          # The jpackage launcher spawns the real app in a same-name child process
-          # and never owns the window itself (run 1). Adopt the window owner.
           $proc = $null; $hwnd = [IntPtr]::Zero
           $winSw = [System.Diagnostics.Stopwatch]::StartNew()
           while ($winSw.Elapsed.TotalSeconds -lt 120 -and $hwnd -eq [IntPtr]::Zero) {
@@ -470,27 +495,19 @@ jobs:
           Focus-Window $hwnd
 
           # ------------------------------------------------------- home render wait
-          # Poll screenshots until the home page is rendered: bright-green logo
-          # pixels in the centre box + non-blank variance. Up to 90 s (CEF extract).
-          $tmpShot = Join-Path $env:RUNNER_TEMP 'settle.png'
-          $homeRendered = $false; $logoGreen = 0; $shotSd = 0.0
+          $homeRendered = $false
           $settle = [System.Diagnostics.Stopwatch]::StartNew()
           while ($settle.Elapsed.TotalSeconds -lt 90) {
             if ($proc.HasExited) { break }
-            $proc.Refresh()
-            if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+            Refresh-Hwnd
             Focus-Window $hwnd
             $p = Save-Shot 'settle-tmp.png' $hwnd
             if ($p) {
               try {
                 $an = Analyze-Png $p
-                $shotSd = $an.Stdev
-                $logoGreen = 0
-                foreach ($cl in $an.Clusters) {
-                  if ($cl.FX -ge 0.36 -and $cl.FX -le 0.64 -and $cl.FY -ge 0.24 -and $cl.FY -le 0.66) { $logoGreen += $cl.Count }
-                }
-                Log "settle poll: stdev=$([Math]::Round($shotSd,1)) logoGreen=$logoGreen clusters=$($an.Clusters.Count)"
-                if ($shotSd -ge 10 -and $logoGreen -ge 100) { $homeRendered = $true; break }
+                $lg = Get-LogoGreen $an
+                Log "settle poll: stdev=$([Math]::Round($an.Stdev,1)) logoGreen=$lg clusters=$($an.Clusters.Count)"
+                if ($an.Stdev -ge 10 -and $lg -ge 100) { $homeRendered = $true; break }
               } catch { Log "settle analysis failed: $_" }
             }
             Start-Sleep -Seconds 5
@@ -501,15 +518,10 @@ jobs:
           [void](Save-Shot '01-main.png' $hwnd)
           $an01 = Analyze-Png (Join-Path $script:OutDir '01-main.png')
           Log-Clusters $an01 'home'
-          $logoGreen = 0
-          foreach ($cl in $an01.Clusters) {
-            if ($cl.FX -ge 0.36 -and $cl.FX -le 0.64 -and $cl.FY -ge 0.24 -and $cl.FY -le 0.66) { $logoGreen += $cl.Count }
-          }
-          if (-not $homeRendered) { $homeRendered = [bool]($an01.Stdev -ge 10 -and $logoGreen -ge 100) }
+          if (-not $homeRendered) { $homeRendered = [bool]($an01.Stdev -ge 10 -and (Get-LogoGreen $an01) -ge 100) }
           Result 'shot01_pixel_stdev' ([Math]::Round($an01.Stdev, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture))
-          Result 'shot01_logo_green_px' $logoGreen
+          Result 'shot01_logo_green_px' (Get-LogoGreen $an01)
           Result 'home_rendered' $homeRendered.ToString().ToLower()
-          # One UIA dump for the record (expected: 0 named elements - Skiko canvas).
           try { [void](Dump-Uia (Get-Uia $hwnd) 'uia-01.txt') } catch {}
 
           $alive = Watch-Alive $proc 60 'post-launch'
@@ -520,12 +532,8 @@ jobs:
           }
 
           # ------------------------------------------------------------- Tor start
-          $proc.Refresh()
-          if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+          Refresh-Hwnd
           Focus-Window $hwnd
-          # Click "New Tor tab": detect the home button-row label groups, pick the
-          # one nearest fx=0.464 (measured on the run-2 maximized home screenshot);
-          # fall back to the measured fraction.
           $groups = @(Get-LabelGroups $an01 0.68 0.88 1500)
           foreach ($g in $groups) { Log ("home button group: count={0} fx={1:N3} fy={2:N3}" -f $g.Count, $g.FX, $g.FY) }
           $target = $null; $best = 99.0
@@ -544,15 +552,14 @@ jobs:
           }
           Result 'new_tor_tab_clicked' $clickedTab.ToString().ToLower()
           Start-Sleep -Seconds 4
-          $proc.Refresh()
-          if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+          Refresh-Hwnd
           Focus-Window $hwnd
           [void](Save-Shot '02-tor-starting.png' $hwnd)
+          # BrowserController.newTab: "New Tor tab" while Tor is off STARTS Tor
+          # itself and opens the Tor panel (no separate Start Tor click in the
+          # happy path). Proof from here is state polling, not more blind clicks.
+          Result 'start_tor_mode' 'auto-via-new-tor-tab'
 
-          # Source truth (BrowserController.newTab): "New Tor tab" while Tor is off
-          # STARTS Tor itself and opens the Tor panel - there may be no separate
-          # Start Tor click. Verify via tor.log; only if Tor is not starting after
-          # 15 s, look for a Start Tor button and click it by coordinates.
           $torLogCandidates = @(
             (Join-Path $env:USERPROFILE '.local\share\ogre-browser\tor\data\tor.log'),
             (Join-Path $HOME '.local\share\ogre-browser\tor\data\tor.log')
@@ -566,74 +573,101 @@ jobs:
             }
             return $torLogCandidates[0]
           }
-          function Get-LastBootstrap {
+          function Get-BootstrapLast([long]$offset) {
             $lp = Get-TorLogPath
             if (-not (Test-Path $lp)) { return -1 }
-            $pct = -1
             try {
-              foreach ($line in (Get-Content $lp -Tail 80 -ErrorAction SilentlyContinue)) {
-                if ($line -match 'Bootstrapped (\d+)%') { $p = [int]$Matches[1]; if ($p -gt $pct) { $pct = $p } }
-              }
-            } catch {}
-            return $pct
+              $fs = New-Object System.IO.FileStream($lp, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+              $sr = New-Object System.IO.StreamReader($fs)
+              $raw = $sr.ReadToEnd()
+              $sr.Close(); $fs.Close()
+              if ($offset -gt 0 -and $raw.Length -gt $offset) { $raw = $raw.Substring([int]$offset) }
+              $last = -1
+              foreach ($m in [regex]::Matches($raw, 'Bootstrapped (\d+)%')) { $last = [int]$m.Groups[1].Value }
+              return $last
+            } catch { return -1 }
           }
-          $startMode = 'none'
-          $probe = [System.Diagnostics.Stopwatch]::StartNew()
-          while ($probe.Elapsed.TotalSeconds -lt 15) {
-            if ((Get-LastBootstrap) -ge 0) { $startMode = 'auto'; break }
-            Start-Sleep -Seconds 3
-          }
-          if ($startMode -eq 'auto') {
-            Log 'Tor is starting on its own (New Tor tab action starts Tor - BrowserController.newTab)'
-            Result 'start_tor_mode' 'auto-via-new-tor-tab'
-          } else {
-            Log 'no tor.log bootstrap after 15 s; looking for a Start Tor button'
-            $an02 = Analyze-Png (Join-Path $script:OutDir '02-tor-starting.png')
-            Log-Clusters $an02 'tor-surface'
-            $big = $an02.Clusters | Where-Object { $_.FY -ge 0.40 -and $_.FY -le 0.80 -and $_.Count -ge 500 } | Sort-Object Count -Descending | Select-Object -First 1
-            if ($big) {
-              [void](Click-PngPoint $big.CX $big.CY 'Start Tor (filled button blob)')
-              Result 'start_tor_click_px' "$($big.CX),$($big.CY)"
-            } else {
-              $sg = @(Get-LabelGroups $an02 0.42 0.78 1500)
-              foreach ($g in $sg) { Log ("tor-surface label group: count={0} fx={1:N3} fy={2:N3}" -f $g.Count, $g.FX, $g.FY) }
-              if ($sg.Count -ge 1) {
-                [void](Click-PngPoint $sg[0].CX $sg[0].CY 'Start Tor (left label of surface row)')
-                Result 'start_tor_click_px' "$($sg[0].CX),$($sg[0].CY)"
-              } else {
-                [void](Click-Frac 0.44 0.575 'Start Tor (fraction fallback)')
-                Result 'start_tor_click_px' 'fraction-0.44,0.575'
-              }
-            }
-            $startMode = 'clicked'
-            Result 'start_tor_mode' 'coordinate-click'
-            Start-Sleep -Seconds 3
-            [void](Save-Shot '02b-tor-after-start-click.png' $hwnd)
+          function Get-TorLogLength {
+            $lp = Get-TorLogPath
+            if (Test-Path $lp) { return (Get-Item $lp).Length }
+            return 0
           }
 
-          # ---------------------------------------------------------- Tor ready poll
-          $torReady = $false; $lastPct = -1; $midShotDone = $false
-          $sw = [System.Diagnostics.Stopwatch]::StartNew()
-          while ($sw.Elapsed.TotalSeconds -lt 300) {
-            if ($proc.HasExited) { Log 'app exited during Tor connect'; break }
-            $lastPct = Get-LastBootstrap
-            if ($lastPct -ge 100) { $torReady = $true; break }
-            if (-not $midShotDone -and $sw.Elapsed.TotalSeconds -ge 45) {
-              $midShotDone = $true
-              $proc.Refresh()
-              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+          # Poll app+daemon state. Returns 'ready' | 'failed' | 'timeout'.
+          function Wait-TorState([int]$budgetSec, [long]$logOffset, [string]$shotPrefix) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $readyStreak = 0; $midDone = $false; $lastPct = -1; $lastState = 'unknown'
+            while ($sw.Elapsed.TotalSeconds -lt $budgetSec) {
+              if ($proc.HasExited) { Log 'app exited during Tor state wait'; return 'failed' }
+              $lastPct = Get-BootstrapLast $logOffset
+              Refresh-Hwnd
               Focus-Window $hwnd
-              [void](Save-Shot '02c-tor-progress.png' $hwnd)
-              Log "mid-poll screenshot at bootstrap $lastPct%"
+              $shot = Save-Shot "$shotPrefix-poll.png" $hwnd
+              if ($shot) {
+                try {
+                  $an = Analyze-Png $shot
+                  $lastState = Classify-Tor $an $lastPct
+                  Log "tor state poll: state=$lastState pct=$lastPct amber=$($an.Amber) bar=$($an.ProgressBar) at $([int]$sw.Elapsed.TotalSeconds)s"
+                  if ($lastState -eq 'failed') { return 'failed' }
+                  if ($lastState -eq 'ready') {
+                    $readyStreak++
+                    if ($readyStreak -ge 2) { return 'ready' }
+                  } else { $readyStreak = 0 }
+                } catch { Log "tor state analysis failed: $_" }
+              }
+              if (-not $midDone -and $sw.Elapsed.TotalSeconds -ge 40) {
+                $midDone = $true
+                Copy-Item (Join-Path $script:OutDir "$shotPrefix-poll.png") (Join-Path $script:OutDir '02c-tor-progress.png') -Force -ErrorAction SilentlyContinue
+              }
+              Start-Sleep -Seconds 5
             }
-            Start-Sleep -Seconds 5
+            Log "tor state wait timed out: lastState=$lastState lastPct=$lastPct"
+            return 'timeout'
           }
-          $lastPct = Get-LastBootstrap
-          if ($lastPct -ge 100) { $torReady = $true }
+
+          $appState = Wait-TorState 300 0 '02p'
+          Result 'tor_state_first_attempt' $appState
+          $retryUsed = $false
+          if ($appState -eq 'failed') {
+            Refresh-Hwnd
+            Focus-Window $hwnd
+            [void](Save-Shot '03-tor-failed.png' $hwnd)
+            # One in-product retry: the FAILED surface offers Start Tor (a solid
+            # accent button). Run 3's failure was at the engine-context stage
+            # ~10 s after the daemon hit 100% - consistent with CEF still
+            # initializing (first-run natives unpack ~350 MB at app start); a
+            # retry once the engine is warm is the honest test of that.
+            $retryUsed = $true
+            $anF = Analyze-Png (Join-Path $script:OutDir '03-tor-failed.png')
+            Log-Clusters $anF 'failed-surface'
+            $offset = Get-TorLogLength
+            $big = $anF.Clusters | Where-Object { $_.FY -ge 0.35 -and $_.FY -le 0.65 -and $_.Count -ge 500 } | Sort-Object Count -Descending | Select-Object -First 1
+            if ($big) {
+              [void](Click-PngPoint $big.CX $big.CY 'Start Tor retry (filled button)')
+              Result 'start_tor_retry_click_px' "$($big.CX),$($big.CY)"
+            } else {
+              [void](Click-Frac 0.42 0.49 'Start Tor retry (fraction fallback)')
+              Result 'start_tor_retry_click_px' 'fraction-0.42,0.49'
+            }
+            Start-Sleep -Seconds 4
+            Refresh-Hwnd
+            Focus-Window $hwnd
+            [void](Save-Shot '03r-tor-retrying.png' $hwnd)
+            $appState = Wait-TorState 180 $offset '03p'
+            Result 'tor_state_after_retry' $appState
+            if ($appState -eq 'failed') {
+              Refresh-Hwnd
+              Focus-Window $hwnd
+              [void](Save-Shot '03b-tor-failed-again.png' $hwnd)
+            }
+          }
+          $torReady = ($appState -eq 'ready')
+          $finalPct = Get-BootstrapLast 0
+          Result 'tor_log_bootstrap_pct' $finalPct
           Result 'tor_ready' $torReady.ToString().ToLower()
-          Result 'tor_proof' $(if ($torReady) { 'tor.log Bootstrapped 100%' } else { 'none' })
-          Result 'tor_last_bootstrap_pct' $lastPct
-          Log "tor poll done: ready=$torReady lastPct=$lastPct after $([int]$sw.Elapsed.TotalSeconds)s"
+          Result 'tor_retry_used' $retryUsed.ToString().ToLower()
+          Result 'tor_proof' $(if ($torReady) { 'tor.log Bootstrapped 100% + app Tor state ready (no failure surface, no progress bar, sustained)' } elseif ($finalPct -ge 100) { 'daemon-only: tor.log reached 100% but the app Tor state never became ready' } else { 'none' })
+          Log "tor outcome: appState=$appState daemonPct=$finalPct retryUsed=$retryUsed"
 
           $lp = Get-TorLogPath
           if (Test-Path $lp) {
@@ -644,14 +678,15 @@ jobs:
           } else {
             Log 'tor.log not found at the expected paths'
           }
+          $cefLog = Join-Path $env:USERPROFILE '.local\share\ogre-browser\cef.log'
+          if (Test-Path $cefLog) { Copy-Item $cefLog (Join-Path $script:OutDir 'cef.log') -Force; Log 'copied cef.log' }
 
-          $proc.Refresh()
-          if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+          Refresh-Hwnd
           Focus-Window $hwnd
           Start-Sleep -Seconds 2
           if ($torReady) {
             [void](Save-Shot '03-tor-connected.png' $hwnd)
-          } else {
+          } elseif ($appState -ne 'failed') {
             [void](Save-Shot '03-tor-timeout.png' $hwnd)
           }
 
@@ -660,26 +695,19 @@ jobs:
           if ($torReady) {
             $an03 = Analyze-Png (Join-Path $script:OutDir '03-tor-connected.png')
             Log-Clusters $an03 'ready'
-            $logoAtReady = 0
-            foreach ($cl in $an03.Clusters) {
-              if ($cl.FX -ge 0.36 -and $cl.FX -le 0.64 -and $cl.FY -ge 0.24 -and $cl.FY -le 0.66) { $logoAtReady += $cl.Count }
-            }
-            $panelOpen = $logoAtReady -lt 100
+            $panelOpen = (Get-LogoGreen $an03) -lt 100
             Result 'ready_view' $(if ($panelOpen) { 'tor-panel' } else { 'tor-tab-home' })
             if (-not $panelOpen) {
               # Tor tab home view: reopen the Tor panel via the toolbar Tor pill
-              # (labelled with the Tor status, in the tab strip at the top).
-              [void](Click-Frac 0.43 0.075 'Tor status pill (reopen Tor panel)')
+              # (right-aligned in the tab strip; measured from run-3 screenshots).
+              [void](Click-Frac 0.945 0.069 'Tor status pill (reopen Tor panel)')
               Start-Sleep -Seconds 3
-              $proc.Refresh()
-              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+              Refresh-Hwnd
               Focus-Window $hwnd
               [void](Save-Shot '03b-tor-panel-reopened.png' $hwnd)
               $an03 = Analyze-Png (Join-Path $script:OutDir '03b-tor-panel-reopened.png')
               Log-Clusters $an03 'panel-reopened'
             }
-            # The Tor status surface row: [Stop Tor] [Tor connections]; pick the
-            # label group right of centre in the surface band.
             $cg = @(Get-LabelGroups $an03 0.42 0.78 1500)
             foreach ($g in $cg) { Log ("ready-surface label group: count={0} fx={1:N3} fy={2:N3}" -f $g.Count, $g.FX, $g.FY) }
             $connTarget = $null; $bestD = 99.0
@@ -698,21 +726,49 @@ jobs:
               Result 'tor_connections_click_px' 'fraction-0.585,0.575'
             }
             Start-Sleep -Seconds 8
-            $proc.Refresh()
-            if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $proc.MainWindowHandle }
+            Refresh-Hwnd
             Focus-Window $hwnd
             [void](Save-Shot '04-tor-connections.png' $hwnd)
           }
           Result 'tor_connections_clicked' $connClicked.ToString().ToLower()
 
+          # ------------------------------------------- CEF probe (diagnostic only)
+          # If Tor never became ready, test whether the CEF engine itself works
+          # at all in this environment: close the panel, load a plain page in
+          # the normal tab, screenshot the result. Never gates the verdict.
+          if (-not $torReady -and -not $proc.HasExited) {
+            try {
+              Refresh-Hwnd
+              Focus-Window $hwnd
+              [void](Click-Frac 0.985 0.215 'panel close (diagnostic)')
+              Start-Sleep -Seconds 2
+              [void](Click-Frac 0.47 0.135 'address bar (diagnostic)')
+              Start-Sleep -Milliseconds 600
+              [System.Windows.Forms.SendKeys]::SendWait('https://example.com')
+              Start-Sleep -Milliseconds 300
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+              Start-Sleep -Seconds 20
+              Refresh-Hwnd
+              Focus-Window $hwnd
+              $probeShot = Save-Shot '05-cef-probe.png' $hwnd
+              if ($probeShot) {
+                $anP = Analyze-Png $probeShot
+                Result 'cef_probe_shot_stdev' ([Math]::Round($anP.Stdev, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture))
+                Log "cef probe done: stdev=$([Math]::Round($anP.Stdev,1))"
+              }
+            } catch { Log "cef probe failed: $_" }
+          }
+
           # ------------------------------------------------------------ close + end
-          try { [void]$proc.CloseMainWindow() } catch {}
           if (-not $proc.HasExited) {
-            $closed = $proc.WaitForExit(10000)
-            if (-not $closed) {
-              try { Stop-Process -Id $proc.Id -Force } catch {}
-              Log 'app force-stopped after CloseMainWindow timeout'
-            } else { Log 'app closed gracefully' }
+            try { [void]$proc.CloseMainWindow() } catch {}
+            if (-not $proc.HasExited) {
+              $closed = $proc.WaitForExit(10000)
+              if (-not $closed) {
+                try { Stop-Process -Id $proc.Id -Force } catch {}
+                Log 'app force-stopped after CloseMainWindow timeout'
+              } else { Log 'app closed gracefully' }
+            }
           } else { Log 'app already exited at close time' }
           Start-Sleep -Seconds 2
           Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue | ForEach-Object {
