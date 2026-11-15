@@ -314,18 +314,56 @@ jobs:
             exit 1
           }
           Log "launching $appExe"
-          $proc = Start-Process -FilePath $appExe -PassThru
-          Result 'launched_pid' $proc.Id
+          $launcher = Start-Process -FilePath $appExe -PassThru
+          Result 'launched_pid' $launcher.Id
 
+          # The jpackage launcher spawns the real app in a child process with the
+          # same image name, and the launcher's own MainWindowHandle stays zero
+          # (run 1: the home page rendered on screen while the launcher pid never
+          # owned a window). Adopt whichever same-name process owns the window.
           # First launch extracts CEF natives (~157 MB): allow up to 120 s.
-          $hwnd = Get-Window $proc 120
-          if ($hwnd -eq [IntPtr]::Zero) {
+          $proc = $null; $hwnd = [IntPtr]::Zero
+          $winSw = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($winSw.Elapsed.TotalSeconds -lt 120 -and $hwnd -eq [IntPtr]::Zero) {
+            $cands = @(Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue)
+            foreach ($c in $cands) {
+              try {
+                $c.Refresh()
+                if (-not $c.HasExited -and $c.MainWindowHandle -ne [IntPtr]::Zero) {
+                  $proc = $c; $hwnd = $c.MainWindowHandle; break
+                }
+              } catch {}
+            }
+            if ($hwnd -eq [IntPtr]::Zero) {
+              try {
+                $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+                $cond = New-Object System.Windows.Automation.PropertyCondition(
+                  [System.Windows.Automation.AutomationElement]::NameProperty, 'Ogre Browser')
+                $win = $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+                if ($win) {
+                  $h = [IntPtr]$win.Current.NativeWindowHandle
+                  $wpid = $win.Current.ProcessId
+                  if ($h -ne [IntPtr]::Zero) {
+                    $hwnd = $h
+                    $proc = Get-Process -Id $wpid -ErrorAction SilentlyContinue
+                  }
+                }
+              } catch {}
+            }
+            if ($hwnd -eq [IntPtr]::Zero) { Start-Sleep -Seconds 2 }
+          }
+          if ($hwnd -eq [IntPtr]::Zero -or -not $proc) {
             Log 'no main window within 120 s'
             Result 'window' 'false'
             [void](Save-FullShot '00-no-window.png')
-            if (-not $proc.HasExited) { try { $proc.Kill() } catch {} }
+            Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue | ForEach-Object {
+              Log "leftover Ogre Browser pid $($_.Id) mainWindowHandle=$($_.MainWindowHandle)"
+              try { $_.Kill() } catch {}
+            }
             exit 1
           }
+          Log "adopted window process pid $($proc.Id) (launcher pid $($launcher.Id))"
+          Result 'window_pid' $proc.Id
           Result 'window' 'true'
           Focus-Window $hwnd
 
@@ -539,6 +577,12 @@ jobs:
               Log 'app force-stopped after CloseMainWindow timeout'
             } else { Log 'app closed gracefully' }
           } else { Log 'app already exited at close time' }
+          # Hygiene: no Ogre process (launcher or child) may outlive the proof.
+          Start-Sleep -Seconds 2
+          Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue | ForEach-Object {
+            Log "cleanup: stopping leftover Ogre Browser pid $($_.Id)"
+            try { $_.Kill() } catch {}
+          }
 
           $overall = [bool]($homeRendered -and $alive -and $torReady)
           Result 'overall_pass' $overall.ToString().ToLower()
