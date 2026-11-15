@@ -6,9 +6,7 @@ import androidx.compose.runtime.setValue
 import me.friwi.jcefmaven.CefAppBuilder
 import net.sentinelsafeguard.browserapp.desktop.DataDirs
 import net.sentinelsafeguard.browserapp.tabs.TabKind
-import net.sentinelsafeguard.browserapp.tabs.TorProxy
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
-import net.sentinelsafeguard.browserapp.tor.TorContextFactory
 import org.cef.CefApp
 import org.cef.CefClient
 import org.cef.CefSettings
@@ -38,6 +36,7 @@ import org.cef.network.CefCookie
 import org.cef.network.CefRequest
 import org.cef.network.CefResponse
 import java.awt.BorderLayout
+import java.awt.Frame
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.swing.JPanel
@@ -46,18 +45,54 @@ import javax.swing.SwingUtilities
 // ---------------------------------------------------------------------------
 // The desktop engine host: Chromium via JCEF (CEF 152.0.6 /
 // Chromium 152.0.7977.83), windowed rendering, one CefBrowser per
-// tab. Storage contexts mirror the Android isolation model:
-//   NORMAL  -> the global context (cache on disk — a desktop
-//              browser keeps you signed in like the phone does)
-//   PRIVATE -> a fresh in-memory request context PER TAB, disposed
-//              when the tab closes; nothing is written to disk
-//   TOR     -> the single Tor context, created by the Tor manager
-//              ONLY at READY with its SOCKS proxy preference already
-//              applied. createBrowser REFUSES a Tor tab without
-//              that context — the fail-closed wall, in code.
-// Blocking, HTTPS upgrade, cookie policy and downloads are decided
-// in the CEF handlers below; every number the UI shows comes from
-// an actual handler event, never from a guess.
+// tab. ONE host class, TWO process modes (Desktop 1.0.3):
+//
+//   MAIN PROCESS (EngineConfig.main): the browser the user sees.
+//     NORMAL  -> the global context (cache on disk — a desktop
+//                browser keeps you signed in like the phone does)
+//     PRIVATE -> a fresh in-memory request context PER TAB,
+//                created on the CEF UI thread (see below),
+//                disposed when the tab closes; nothing is written
+//                to disk. If the isolated context cannot be
+//                created the tab gets NO browser — never a silent
+//                fallback to the global context.
+//     TOR     -> REFUSED, structurally. Tor browsing lives in
+//                the Tor child process; this process has no Tor
+//                context, no Tor proxy configuration, and no code
+//                path that could load a Tor tab. That absence is
+//                the fail-closed wall.
+//
+//   TOR CHILD PROCESS (EngineConfig.torChild): a separate
+//   instance of the app whose engine is launched with
+//   --proxy-server=socks5://127.0.0.1:<port> for the WHOLE
+//   process and its own user-data directory inside the Tor
+//   session directory. Every browser it creates rides the daemon
+//   (Chromium's fixed proxy configuration has no direct fallback:
+//   a dead proxy means failed loads, never direct ones). It
+//   creates TOR tabs only, on its global (proxy-pinned) context.
+//
+// WHY NO IN-PROCESS TOR CONTEXT ANYMORE: the pinned JCEF binding
+// cannot apply dictionary preferences on any OS/thread (the
+// proxy preference is a dictionary), and its context operations
+// are gated to the CEF UI thread, which app code cannot post to
+// (WITHOUT-ME conviction, 2026-11-15). The command-line proxy
+// switch needs no preferences at all.
+//
+// PRIVATE CONTEXTS AND THE UI THREAD: createContext returns null
+// when called off the CEF UI thread on Windows (the 1.0.2 defect:
+// private tabs silently fell back to the global context there).
+// CEF callbacks (onAfterCreated) DO run on that thread — the
+// conviction probes proved the thread error disappears inside
+// them. So a private context is created inside a bootstrap
+// browser's onAfterCreated: asking for a private browser queues
+// the request, a throwaway browser is created on the global
+// context purely to reach a UI-thread callback, the contexts are
+// created there, and only then are the real private browsers
+// created — with their contexts, or not at all.
+//
+// Blocking, HTTPS upgrade, cookie policy and downloads are
+// decided in the CEF handlers below; every number the UI shows
+// comes from an actual handler event, never from a guess.
 // ---------------------------------------------------------------------------
 
 enum class ShortcutAction {
@@ -83,17 +118,73 @@ interface CefHostEvents {
      *  creates the store record), or null to refuse it. */
     fun prepareDownload(tabId: String, url: String, suggestedName: String, downloadId: Int): File?
     fun onDownloadProgress(downloadId: Int, received: Long, total: Long, complete: Boolean, canceled: Boolean)
+
+    /** A browser arrived asynchronously (a private tab whose
+     *  isolated context was created on the CEF UI thread): the
+     *  chrome should re-run its attach pass for the tab. */
+    fun onTabBrowserReady(tabId: String)
+
+    /** A private tab's isolated context could NOT be created.
+     *  The tab has no browser and loads nothing — the surface
+     *  shows the isolation failure rather than browsing the tab
+     *  un-isolated. */
+    fun onPrivateIsolationFailed(tabId: String)
+}
+
+/** Where one process's engine lives, and whether the process is
+ *  the Tor child. The Tor child's directories sit inside the Tor
+ *  session directory: its user data never touches the main
+ *  profile's, in either direction. */
+data class EngineConfig(
+    val jcefDir: File,
+    val cefRoot: File,
+    val cefLog: File,
+    /** Non-null ONLY in the Tor child process: the engine-wide
+     *  proxy switch value ("socks5://127.0.0.1:<port>"). */
+    val proxyServer: String?,
+) {
+    val torChild: Boolean get() = proxyServer != null
+
+    companion object {
+        fun main(dirs: DataDirs): EngineConfig = EngineConfig(
+            jcefDir = dirs.jcefDir,
+            cefRoot = dirs.cefRoot,
+            cefLog = dirs.cefLog,
+            proxyServer = null,
+        )
+
+        fun torChild(dirs: DataDirs, socksPort: Int): EngineConfig = EngineConfig(
+            jcefDir = dirs.torChildJcefDir,
+            cefRoot = dirs.torChildCefRoot,
+            cefLog = dirs.torChildCefLog,
+            proxyServer = "socks5://127.0.0.1:$socksPort",
+        )
+    }
 }
 
 class CefHost(
-    private val dirs: DataDirs,
+    private val config: EngineConfig,
     private val events: CefHostEvents,
-) : TorContextFactory {
+) {
 
     enum class EngineState { NOT_STARTED, STARTING, READY, FAILED }
 
     var engineState by mutableStateOf(EngineState.NOT_STARTED)
         private set
+
+    /** Bumped (on the EDT) whenever the live browser set changes.
+     *  Viewports read it so a browser that arrives ASYNCHRONOUSLY
+     *  (a private tab's, once its isolated context is ready)
+     *  still gets attached: without a state read the viewport's
+     *  recomposition can be skipped and the component is never
+     *  added — the browser then never finishes creating and its
+     *  navigation never starts. */
+    var browserVersion by mutableStateOf(0)
+        private set
+
+    private fun noteBrowserSetChanged() {
+        onEdt { browserVersion++ }
+    }
     var engineError by mutableStateOf<String?>(null)
         private set
 
@@ -101,6 +192,13 @@ class CefHost(
     @Volatile private var client: CefClient? = null
 
     private val browsers = ConcurrentHashMap<String, CefBrowser>()
+
+    /** Last panel each tab's viewport offered to [attach]. A
+     *  browser that registers AFTER its tab's viewport composed
+     *  (a private tab's isolated-context browser) is attached to
+     *  the remembered panel from [createOnContext] directly —
+     *  recomposition timing is not load-bearing for attach. */
+    private val tabPanels = ConcurrentHashMap<String, JPanel>()
     private val browserTabs = ConcurrentHashMap<CefBrowser, String>()
 
     /** Fallback identity map keyed by the CEF browser identifier
@@ -122,10 +220,18 @@ class CefHost(
     }
     private val tabKinds = ConcurrentHashMap<String, TabKind>()
     private val privateContexts = ConcurrentHashMap<String, CefRequestContext>()
-    private val downloadCallbacks = ConcurrentHashMap<Int, CefDownloadItemCallback>()
 
-    @Volatile
-    private var torContext: CefRequestContext? = null
+    // -- private-context UI-thread drain -------------------------------
+    // Pending private browsers: tabId -> latest URL asked for.
+    // Drained inside a CEF callback (the CEF UI thread), never
+    // from app threads.
+    private val privatePending = LinkedHashMap<String, String>()
+    private val privateLock = Any()
+    @Volatile private var bootstrapBrowser: CefBrowser? = null
+    @Volatile private var bootstrapFrame: Frame? = null
+    @Volatile private var webrtcPrefAttempted = false
+
+    private val downloadCallbacks = ConcurrentHashMap<Int, CefDownloadItemCallback>()
 
     val isReady: Boolean get() = client != null
 
@@ -149,13 +255,18 @@ class CefHost(
         Thread({
             try {
                 val builder = CefAppBuilder()
-                builder.setInstallDir(dirs.jcefDir)
+                builder.setInstallDir(config.jcefDir)
                 builder.addJcefArgs("--no-first-run")
+                // The Tor child's one and only network route:
+                // the whole process is pinned to the daemon's
+                // SOCKS port by command line (no preferences —
+                // the binding cannot apply those; see header).
+                config.proxyServer?.let { builder.addJcefArgs("--proxy-server=$it") }
                 val settings = builder.getCefSettings()
-                settings.cache_path = File(dirs.cefRoot, "cache").absolutePath
-                settings.root_cache_path = dirs.cefRoot.absolutePath
+                settings.cache_path = File(config.cefRoot, "cache").absolutePath
+                settings.root_cache_path = config.cefRoot.absolutePath
                 settings.persist_session_cookies = true
-                settings.log_file = dirs.cefLog.absolutePath
+                settings.log_file = config.cefLog.absolutePath
                 settings.log_severity = CefSettings.LogSeverity.LOGSEVERITY_WARNING
                 settings.windowless_rendering_enabled = false
                 builder.install()
@@ -190,6 +301,11 @@ class CefHost(
             runCatching { browser.identifier }.getOrNull()
                 ?.let { browserTabsById.remove(it) }
         }
+        runCatching { bootstrapBrowser?.close(true) }
+        bootstrapBrowser = null
+        bootstrapFrame?.let { runCatching { it.dispose() } }
+        bootstrapFrame = null
+        synchronized(privateLock) { privatePending.clear() }
         privateContexts.values.forEach { runCatching { it.dispose() } }
         privateContexts.clear()
         runCatching { app?.dispose() }
@@ -199,19 +315,44 @@ class CefHost(
 
     // -- browsers ------------------------------------------------------------
 
-    /** Creates the browser for a tab. Returns null when the engine
-     *  is not up — and, for TOR tabs, when no Tor context exists.
-     *  That refusal is the fail-closed wall: a Tor tab without the
-     *  proxied context gets NO browser and loads NOTHING. */
+    /** Creates the browser for a tab. Returns null when the
+     *  engine is not up — and:
+     *  - MAIN process, TOR tab: ALWAYS null. Tor browsing lives
+     *    in the Tor child process; this process cannot load a
+     *    Tor tab at all (the fail-closed wall, in code).
+     *  - MAIN process, PRIVATE tab with no context yet: null for
+     *    now; the isolated context is created on the CEF UI
+     *    thread and the browser arrives via
+     *    [CefHostEvents.onTabBrowserReady] — or the tab is
+     *    reported through [CefHostEvents.onPrivateIsolationFailed]
+     *    and loads NOTHING. Never a global-context fallback.
+     *  - TOR CHILD process: TOR tabs only, on the process-global
+     *    (proxy-pinned) context; any other kind is refused. */
     fun createBrowser(tabId: String, kind: TabKind, url: String): CefBrowser? {
         val c = client ?: return null
-        val context: CefRequestContext? = when (kind) {
-            TabKind.NORMAL -> null
-            TabKind.PRIVATE -> privateContexts.computeIfAbsent(tabId) {
-                CefRequestContext.createContext(ContextResourceHandler())
-            }
-            TabKind.TOR -> torContext ?: return null
+        if (config.torChild) {
+            if (kind != TabKind.TOR) return null
+            return createOnContext(c, tabId, kind, url, null)
         }
+        return when (kind) {
+            TabKind.NORMAL -> createOnContext(c, tabId, kind, url, null)
+            TabKind.TOR -> null
+            TabKind.PRIVATE -> {
+                val existing = privateContexts[tabId]
+                if (existing != null) {
+                    createOnContext(c, tabId, kind, url, existing)
+                } else {
+                    queuePrivateBrowser(tabId, url)
+                    null
+                }
+            }
+        }
+    }
+
+    private fun createOnContext(
+        c: CefClient, tabId: String, kind: TabKind, url: String,
+        context: CefRequestContext?,
+    ): CefBrowser? {
         val browser = if (context == null) {
             c.createBrowser(url, false, false)
         } else {
@@ -220,6 +361,9 @@ class CefHost(
         browsers[tabId] = browser
         browserTabs[browser] = tabId
         tabKinds[tabId] = kind
+        noteBrowserSetChanged()
+        val panel = tabPanels[tabId]
+        if (panel != null) onEdt { attach(tabId, panel) }
         return browser
     }
 
@@ -229,6 +373,7 @@ class CefHost(
 
     /** Attaches the tab's browser component to [panel] (EDT). */
     fun attach(tabId: String, panel: JPanel) {
+        tabPanels[tabId] = panel
         val browser = browsers[tabId] ?: return
         val component = browser.uiComponent ?: return
         if (component.parent !== panel) {
@@ -240,18 +385,21 @@ class CefHost(
     }
 
     fun closeBrowser(tabId: String) {
-        val browser = browsers.remove(tabId) ?: return
+        synchronized(privateLock) { privatePending.remove(tabId) }
+        val browser = browsers.remove(tabId) ?: run {
+            // A tab whose private context never arrived still owns
+            // a context if one was created for it meanwhile.
+            privateContexts.remove(tabId)?.let { runCatching { it.dispose() } }
+            return
+        }
         browserTabs.remove(browser)
         runCatching { browser.identifier }.getOrNull()
             ?.let { browserTabsById.remove(it) }
         tabKinds.remove(tabId)
         runCatching { browser.close(true) }
         privateContexts.remove(tabId)?.let { runCatching { it.dispose() } }
-    }
-
-    fun closeAllTorBrowsers() {
-        val torTabs = tabKinds.filterValues { it == TabKind.TOR }.keys.toList()
-        torTabs.forEach { closeBrowser(it) }
+        tabPanels.remove(tabId)
+        noteBrowserSetChanged()
     }
 
     fun cancelDownload(downloadId: Int) {
@@ -259,46 +407,183 @@ class CefHost(
     }
 
     /** Deletes every cookie in the global (normal) context.
-     *  Private and Tor contexts are in-memory — closing their
-     *  tabs is their wipe, and clear-data does exactly that. */
+     *  Private contexts are in-memory — closing their tabs is
+     *  their wipe; Tor storage lives in the child process's own
+     *  session profile, wiped when the session ends. */
     fun clearGlobalCookies() {
         runCatching {
             org.cef.network.CefCookieManager.getGlobalManager()?.deleteCookies("", "")
         }
     }
 
-    // -- TorContextFactory ----------------------------------------------------
+    // -- private contexts on the CEF UI thread -------------------------------
 
-    override fun createTorContext(proxy: TorProxy): Pair<CefRequestContext?, String?> {
-        val context = runCatching {
-            CefRequestContext.createContext(ContextResourceHandler())
-        }.getOrNull() ?: return null to "engine returned no request context"
-        // The proxy preference is applied NOW, before any browser
-        // can be created on this context — a Tor browser on it can
-        // only ever reach the network through the daemon's SOCKS
-        // port (Chromium's fixed_servers mode never falls back to
-        // a direct connection), and DNS rides the proxy.
-        val proxyPref = mapOf<String, Any>(
-            "mode" to "fixed_servers",
-            "server" to "socks5://${proxy.host}:${proxy.port}",
-        )
-        context.setPreference("proxy", proxyPref)?.let { error ->
-            runCatching { context.dispose() }
-            return null to "proxy preference refused: $error"
-        }
-        // WebRTC must not leak the real address around the proxy.
-        context.setPreference("webrtc.ip_handling_policy", "disable_non_proxied_udp")
-            ?.let { error ->
-                runCatching { context.dispose() }
-                return null to "WebRTC preference refused: $error"
+    /** Queues a private browser behind its isolated context and
+     *  makes sure a UI-thread drain will happen. The drain rides
+     *  the next onAfterCreated of any browser; when no browser
+     *  exists yet, a throwaway bootstrap browser is created on
+     *  the global context — attached to a 1x1 off-screen frame
+     *  purely so CEF creates it — whose only job is to BE a
+     *  UI-thread callback. */
+    private fun queuePrivateBrowser(tabId: String, url: String) {
+        synchronized(privateLock) { privatePending[tabId] = url }
+        val c = client ?: return
+        armPrivateWatchdog()
+        if (bootstrapBrowser != null) return
+        // Always bootstrap: a live browser's NEXT creation would
+        // also drain (onAfterCreated drains unconditionally),
+        // but no creation may ever come — the bootstrap browser
+        // guarantees a UI-thread callback of our own. It loads
+        // about:blank on the global context and is disposed the
+        // moment the drain runs; it never navigates anywhere.
+        try {
+            val browser = c.createBrowser("about:blank", false, false) ?: return
+            bootstrapBrowser = browser
+            val component = browser.uiComponent
+            if (component != null) {
+                val frame = Frame()
+                frame.isUndecorated = true
+                frame.setSize(1, 1)
+                frame.setLocation(-32_000, -32_000)
+                frame.add(component, BorderLayout.CENTER)
+                frame.isVisible = true
+                bootstrapFrame = frame
             }
-        torContext = context
-        return context to null
+        } catch (e: Exception) {
+            failAllPendingPrivate()
+        }
     }
 
-    override fun disposeTorContext(context: CefRequestContext) {
-        if (torContext == context) torContext = null
-        runCatching { context.dispose() }
+    @Volatile private var privateWatchdogArmed = false
+
+    /** The fail-closed backstop for the UI-thread drain: if no
+     *  CEF callback drains the pending private contexts within
+     *  the window, those tabs are reported as isolation failures
+     *  — they load NOTHING, and specifically never fall back to
+     *  the global context. */
+    private fun armPrivateWatchdog() {
+        synchronized(privateLock) {
+            if (privateWatchdogArmed) return
+            privateWatchdogArmed = true
+        }
+        Thread({
+            Thread.sleep(15_000)
+            synchronized(privateLock) { privateWatchdogArmed = false }
+            val boot = bootstrapBrowser
+            if (boot != null) {
+                bootstrapBrowser = null
+                runCatching { boot.close(true) }
+                bootstrapFrame?.let { runCatching { it.dispose() } }
+                bootstrapFrame = null
+            }
+            failAllPendingPrivate()
+        }, "ogre-private-context-watchdog").apply { isDaemon = true; start() }
+    }
+
+    private fun failAllPendingPrivate() {
+        val stuck = synchronized(privateLock) {
+            if (privatePending.isEmpty()) return
+            val copy = privatePending.toMap()
+            privatePending.clear()
+            copy
+        }
+        stuck.keys.forEach { events.onPrivateIsolationFailed(it) }
+    }
+
+    /** Runs INSIDE a CEF callback — the CEF UI thread, the only
+     *  thread context creation is accepted on. Creates every
+     *  pending private context, then the real browsers on them. */
+    private fun drainPrivateContexts() {
+        val pending = synchronized(privateLock) {
+            if (privatePending.isEmpty()) return
+            val copy = privatePending.toMap()
+            privatePending.clear()
+            copy
+        }
+        val c = client ?: run {
+            pending.keys.forEach { events.onPrivateIsolationFailed(it) }
+            return
+        }
+        // ONLY the context creation happens here, on the CEF UI
+        // thread — it is the one operation the binding gates to
+        // this thread. The BROWSERS are created on the Swing EDT
+        // (below): creating a browser inside a LifeSpan callback
+        // can wedge the callback dispatch in this binding (the
+        // 1.0.3 gate caught exactly that — the drain entered,
+        // cleared the queue, and never came back, leaving a
+        // permanently blank tab), while EDT creation is the path
+        // every normal tab in this app has always taken.
+        val ready = ArrayList<Triple<String, String, CefRequestContext>>()
+        for ((tabId, url) in pending) {
+            val context = runCatching {
+                CefRequestContext.createContext(ContextResourceHandler())
+            }.getOrNull()
+            if (context == null) {
+                System.err.println("ogre-private: context creation refused for tab $tabId")
+                events.onPrivateIsolationFailed(tabId)
+                continue
+            }
+            privateContexts[tabId] = context
+            ready.add(Triple(tabId, url, context))
+        }
+        if (ready.isNotEmpty()) {
+            SwingUtilities.invokeLater {
+                for ((tabId, url, context) in ready) {
+                    val browser = createOnContext(c, tabId, TabKind.PRIVATE, url, context)
+                    if (browser == null) {
+                        synchronized(privateLock) { privatePending.remove(tabId) }
+                        privateContexts.remove(tabId)
+                        runCatching { context.dispose() }
+                        events.onPrivateIsolationFailed(tabId)
+                    } else {
+                        synchronized(privateLock) { privatePending.remove(tabId) }
+                        events.onTabBrowserReady(tabId)
+                    }
+                }
+            }
+        }
+        // The bootstrap browser has done its one job. Its
+        // disposal is deferred out of the current callback (the
+        // drain may be running inside the bootstrap's own
+        // onAfterCreated).
+        val boot = bootstrapBrowser
+        if (boot != null) {
+            bootstrapBrowser = null
+            val frame = bootstrapFrame
+            bootstrapFrame = null
+            SwingUtilities.invokeLater {
+                runCatching { boot.close(true) }
+                frame?.let { runCatching { it.dispose() } }
+            }
+        }
+    }
+
+    /** Tor child only: pin the global context's WebRTC policy so
+     *  WebRTC cannot leak the real address around the proxy.
+     *  A SCALAR preference — the class the binding CAN apply —
+     *  set from inside a CEF callback (the UI thread), exactly
+     *  where the conviction probes proved scalar sets are
+     *  accepted. The result is logged to the child's log either
+     *  way; the proxy pin itself is the command line's, and does
+     *  not depend on this preference. */
+    private fun applyTorChildWebRtcPolicy() {
+        if (!config.torChild || webrtcPrefAttempted) return
+        webrtcPrefAttempted = true
+        val result = runCatching {
+            CefRequestContext.getGlobalContext()
+                ?.setPreference("webrtc.ip_handling_policy", "disable_non_proxied_udp")
+        }
+        val error = result.getOrNull()
+        println(
+            "ogre-tor-child: webrtc.ip_handling_policy " +
+                if (result.isFailure) {
+                    "threw ${result.exceptionOrNull()?.message}"
+                } else if (error != null) {
+                    "refused: $error"
+                } else {
+                    "applied (disable_non_proxied_udp)"
+                },
+        )
     }
 
     // -- handlers --------------------------------------------------------------
@@ -379,9 +664,9 @@ class CefHost(
     }
 
     /** Request-context handler given to every custom context
-     *  (Private tabs, the Tor context): returns the SAME resource
-     *  handler the client returns, so subresource blocking does
-     *  not depend on CEF's client-vs-context fallback order for
+     *  (Private tabs): returns the SAME resource handler the
+     *  client returns, so subresource blocking does not depend
+     *  on CEF's client-vs-context fallback order for
      *  context-bound browsers. (The 2026-11-14 probe proved the
      *  client handler does dispatch for custom contexts too —
      *  this makes the wiring explicit rather than incidental.) */
@@ -524,6 +809,13 @@ class CefHost(
         }
 
         override fun onAfterCreated(browser: CefBrowser) {
+            // This callback runs on the CEF UI thread — the only
+            // thread engine context operations are accepted on.
+            // Pending private contexts are created HERE (see the
+            // class header), and the Tor child pins its WebRTC
+            // scalar preference here for the same reason.
+            drainPrivateContexts()
+            applyTorChildWebRtcPolicy()
             // The CEF identifier exists only from here on; record
             // it as the fallback identity for tabIdFor.
             val tabId = browserTabs[browser] ?: return

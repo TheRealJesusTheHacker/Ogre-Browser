@@ -656,6 +656,11 @@ private fun Viewport(controller: BrowserController) {
     when {
         tab.kind == TabKind.TOR && !controller.tor.ready ->
             TorStatusSurface(controller)
+        tab.kind == TabKind.TOR ->
+            // READY: the tab's pages live in the Tor window (the
+            // second process). This window NEVER renders a Tor
+            // page itself — it shows the session surface.
+            TorSessionSurface(controller, tab)
         controller.host.engineState == net.sentinelsafeguard.browserapp.engine.CefHost.EngineState.FAILED && tab.hasPage ->
             MessageSurface(
                 title = Strings.get("dt_engine_failed_title"),
@@ -681,9 +686,113 @@ private fun Viewport(controller: BrowserController) {
     }
 }
 
+/** The main window's surface for a Tor tab whose transport is
+ *  READY (Desktop 1.0.3): the tab browses in the Tor window — a
+ *  separate process pinned to the Tor proxy — so this surface
+ *  reports the window's state and offers the one action that
+ *  makes sense here (open / raise it). It renders no web content
+ *  and holds no fallback: if the Tor window failed, this surface
+ *  says so with the child's own captured detail, and the tab
+ *  loads nothing anywhere. */
+@Composable
+private fun TorSessionSurface(controller: BrowserController, tab: TabState) {
+    val host = controller.torProcess
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        OgreLogoMark(
+            size = 96.dp,
+            corner = 24.dp,
+            reduced = controller.desktopSettings.reduceMotion,
+            playOnce = false,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            Strings.get("dt_tor_window_title"),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Spacer(Modifier.height(8.dp))
+        when (host.windowState) {
+            net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.FAILED -> {
+                Text(
+                    Strings.get("dt_tor_window_failed_title"),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SentinelAmber,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    Strings.fmt(
+                        "dt_tor_window_failed_body",
+                        host.failureDetail ?: "",
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelMuted,
+                    modifier = Modifier.width(560.dp),
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = { controller.openTorWindow() }) {
+                    Text(Strings.get("dt_retry"))
+                }
+            }
+            net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.RUNNING -> {
+                Text(
+                    Strings.get("dt_tor_window_body"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelMuted,
+                    modifier = Modifier.width(560.dp),
+                )
+                if (tab.url.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        tab.url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SentinelGreen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(560.dp),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = { controller.openTorWindow() }) {
+                    Text(Strings.get("dt_tor_window_raise"))
+                }
+            }
+            net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.STARTING -> {
+                CircularProgressIndicator(color = SentinelGreen)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    Strings.get("dt_tor_window_starting"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelMuted,
+                )
+            }
+            net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.NOT_RUNNING -> {
+                Text(
+                    Strings.get("dt_tor_window_closed"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelMuted,
+                    modifier = Modifier.width(560.dp),
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = { controller.openTorWindow() }) {
+                    Text(Strings.get("dt_tor_window_open"))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CefViewport(controller: BrowserController, tab: TabState) {
     val swingPanel = remember(tab.id) { JPanel(BorderLayout()) }
+    // Reading browserVersion subscribes this viewport to the
+    // browser set: a browser that arrives asynchronously (a
+    // private tab's isolated-context browser) recomposes us so
+    // SwingPanel's update attaches its component — without the
+    // read the attach can be skipped and the tab stays blank.
+    @Suppress("UNUSED_VARIABLE") val browserSetVersion = controller.host.browserVersion
     LaunchedEffect(tab.id, controller.host.engineState) {
         if (controller.host.isReady) controller.ensureBrowser(tab)
     }

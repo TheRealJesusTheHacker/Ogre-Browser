@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import net.sentinelsafeguard.browserapp.tor.TorChildArgs
 import net.sentinelsafeguard.browserapp.ui.BrowserWindow
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme
 import org.jetbrains.skia.Image as SkiaImage
@@ -23,7 +24,7 @@ import org.jetbrains.skia.Image as SkiaImage
 // The window icon is the Ogre mark (concept A ogre head) — the
 // same artwork the packages carry (owner ruling 2026-11-15). The
 // onion-rings master remains the ANDROID launcher icon only.
-private fun windowIcon(): BitmapPainter? = runCatching {
+internal fun windowIcon(): BitmapPainter? = runCatching {
     val bytes = Thread.currentThread().contextClassLoader
         .getResourceAsStream("ogre-logo-512.png")?.readBytes()
         ?: return null
@@ -31,7 +32,15 @@ private fun windowIcon(): BitmapPainter? = runCatching {
     BitmapPainter(bitmap)
 }.getOrNull()
 
-fun main() {
+fun main(args: Array<String>) {
+    // Tor child process dispatch (Desktop 1.0.3): a launch
+    // carrying the child flag IS the Tor window process — its
+    // own engine, its own profile, the daemon's SOCKS pin. It
+    // never runs the main window.
+    if (TorChildArgs.isChild(args)) {
+        TorChildMain.main(args)
+        return
+    }
     val dirs = DataDirs.resolve()
     val controller = BrowserController(dirs)
     controller.host.ensureStarted()

@@ -18,6 +18,7 @@ import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
 import net.sentinelsafeguard.browserapp.engine.Blocklist
 import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.engine.CefHostEvents
+import net.sentinelsafeguard.browserapp.engine.EngineConfig
 import net.sentinelsafeguard.browserapp.engine.ShortcutAction
 import net.sentinelsafeguard.browserapp.tabs.NavTarget
 import net.sentinelsafeguard.browserapp.tabs.PrivacyRules
@@ -27,6 +28,9 @@ import net.sentinelsafeguard.browserapp.tabs.TabState
 import net.sentinelsafeguard.browserapp.tabs.TabStore
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import net.sentinelsafeguard.browserapp.tor.DesktopTorManager
+import net.sentinelsafeguard.browserapp.tor.TorCommand
+import net.sentinelsafeguard.browserapp.tor.TorProcessHost
+import net.sentinelsafeguard.browserapp.tor.TorSessionSync
 import org.cef.callback.CefAuthCallback
 import java.io.File
 import javax.swing.SwingUtilities
@@ -60,7 +64,7 @@ data class AuthRequest(
     val callback: CefAuthCallback,
 )
 
-class BrowserController(val dirs: DataDirs) : CefHostEvents {
+class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Events {
 
     // -- shared stores (the Android app's own classes) ------------------------
     val bookmarks = BookmarksStore(JsonFile(File(dirs.storesDir, "bookmarks.json")))
@@ -73,8 +77,21 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
     val tabStore = TabStore()
     val shields = ShieldCounts()
 
-    val host = CefHost(dirs, this)
-    val tor = DesktopTorManager(dirs, host) { onTorTransportLost() }
+    val host = CefHost(EngineConfig.main(dirs), this)
+    val tor = DesktopTorManager(dirs) { onTorTransportLost() }
+
+    /** The Tor child process (Desktop 1.0.3's second-process Tor
+     *  design): Tor tabs live THERE, in an engine pinned to the
+     *  daemon's SOCKS port with its own profile. This process
+     *  holds the tab model, the daemon, and the session files —
+     *  and structurally cannot load a Tor tab itself. */
+    val torProcess = TorProcessHost(dirs, this)
+
+    /** Tor tabs this window closed this session. A live report
+     *  from the child that still carries a tombstoned id is a
+     *  close the child has not processed yet — the tab must not
+     *  resurrect (see TorSessionSync). */
+    private val torTombstones = mutableSetOf<String>()
 
     // -- Compose-visible state -------------------------------------------------
     var panel by mutableStateOf(Panel.NONE)
@@ -100,6 +117,11 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
             File(dirs.cefRoot, "cache").deleteRecursively()
             desktopSettings.cacheWipePending = false
         }
+        // A crashed previous run can leave a Tor session
+        // directory behind (sync files, a dead child's profile).
+        // Tor storage never outlives its session, so a stale
+        // session directory is wiped at startup.
+        runCatching { dirs.torSessionDir.deleteRecursively() }
         tabStore.open(TabKind.NORMAL)
         bump()
     }
@@ -142,16 +164,30 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
         val tab = tabStore.open(kind, url) ?: return null
         bump()
         panel = Panel.NONE
-        if (url.isNotBlank()) load(tab, url)
+        if (kind == TabKind.TOR) {
+            // The tab's browsing home is the Tor child process:
+            // spawn it (or sync the new tab into it).
+            syncTorChild()
+        } else if (url.isNotBlank()) {
+            load(tab, url)
+        }
         return tab
     }
 
     fun closeTab(id: String) {
+        val closing = tabStore.tabs.firstOrNull { it.id == id }
         host.closeBrowser(id)
         shields.forgetTab(id)
         tabUi.remove(id)
         pendingLoads.remove(id)
         tabStore.close(id)
+        if (closing?.kind == TabKind.TOR) {
+            // Tombstone first (a lagging live report must not
+            // resurrect the tab), then the child learns of the
+            // close — or exits, when this was the last Tor tab.
+            torTombstones += id
+            syncTorChildAfterClose()
+        }
         if (tabStore.tabs.isEmpty()) tabStore.open(TabKind.NORMAL)
         bump()
     }
@@ -163,8 +199,25 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
             shields.forgetTab(it.id)
             tabUi.remove(it.id)
         }
+        if (closing.any { it.kind == TabKind.TOR }) {
+            torTombstones += closing.filter { it.kind == TabKind.TOR }.map { it.id }
+            syncTorChildAfterClose()
+        }
         if (tabStore.tabs.isEmpty()) tabStore.open(TabKind.NORMAL)
         bump()
+    }
+
+    /** After Tor tabs close in this window: the child gets the
+     *  new tab set, or exits when no Tor tab is left (the
+     *  transport stays READY — only the browsing process ends). */
+    private fun syncTorChildAfterClose() {
+        if (!torProcess.isRunning) return
+        if (torTabs().isEmpty()) {
+            torProcess.requestExit()
+            torProcess.clearSessionFiles()
+        } else {
+            torProcess.writeSession(torTabs(), tabStore.selectedId)
+        }
     }
 
     fun selectTab(id: String) {
@@ -179,7 +232,11 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
         val tab = tabStore.reopenClosed() ?: return
         bump()
         panel = Panel.NONE
-        if (tab.url.isNotBlank()) load(tab, tab.url)
+        if (tab.kind == TabKind.TOR) {
+            syncTorChild()
+        } else if (tab.url.isNotBlank()) {
+            load(tab, tab.url)
+        }
     }
 
     fun submitAddress(tab: TabState, raw: String) {
@@ -193,12 +250,25 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
     fun load(tab: TabState, url: String) {
         tabStore.update(tab.id) { it.copy(url = url) }
         bump()
-        if (tab.kind == TabKind.TOR && !tor.ready) {
-            // The URL is recorded on the tab; the browser is
-            // created when (and only when) the transport is READY
-            // — see ensureBrowser, the fail-closed gate.
-            if (tor.state.status == net.sentinelsafeguard.browserapp.tor.TorStatus.OFF) {
-                tor.start()
+        if (tab.kind == TabKind.TOR) {
+            if (!tor.ready) {
+                // The URL is recorded on the tab; it reaches the
+                // Tor child when (and only when) the transport is
+                // READY — the fail-closed gate, unchanged.
+                if (tor.state.status == net.sentinelsafeguard.browserapp.tor.TorStatus.OFF) {
+                    tor.start()
+                }
+                return
+            }
+            // Tor browsing lives in the Tor child process: sync
+            // the tab set and send the navigation as a command.
+            // This process has no Tor browser and cannot create
+            // one — that absence is the wall.
+            if (torProcess.isRunning) {
+                torProcess.writeSession(torTabs(), tabStore.selectedId)
+                torProcess.sendCommand(TorCommand.Type.LOAD_URL, tab.id, url)
+            } else {
+                spawnTorChild()
             }
             return
         }
@@ -211,9 +281,22 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
     }
 
     /** Creates the tab's browser if it has somewhere to go and the
-     *  engine + transport gates allow it. The TOR branch is the
-     *  fail-closed wall: no Tor context -> no browser -> no load. */
+     *  engine + transport gates allow it. For a TOR tab there is
+     *  no browser to create in this process — "ensuring" it means
+     *  the Tor child is running with the current tab set (the
+     *  fail-closed wall: not READY -> nothing happens at all). */
     fun ensureBrowser(tab: TabState, urlOverride: String? = null) {
+        if (tab.kind == TabKind.TOR) {
+            if (!tor.ready) return
+            if (torProcess.isRunning) {
+                torProcess.writeSession(torTabs(), tabStore.selectedId)
+                torProcess.sendCommand(TorCommand.Type.FOCUS_TAB, tab.id)
+            } else {
+                spawnTorChild()
+            }
+            bump()
+            return
+        }
         if (host.hasBrowser(tab.id)) {
             val url = urlOverride ?: tab.url
             val browser = host.browserFor(tab.id)!!
@@ -227,12 +310,15 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
             host.ensureStarted()
             return
         }
-        if (tab.kind == TabKind.TOR && !tor.ready) return
         host.createBrowser(tab.id, tab.kind, url)
         bump()
     }
 
     fun reload(tab: TabState) {
+        if (tab.kind == TabKind.TOR) {
+            torProcess.sendCommand(TorCommand.Type.RELOAD, tab.id)
+            return
+        }
         val browser = host.browserFor(tab.id)
         if (browser != null) {
             if (uiFor(tab.id).error != null) {
@@ -247,14 +333,26 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
     }
 
     fun stop(tab: TabState) {
+        if (tab.kind == TabKind.TOR) {
+            torProcess.sendCommand(TorCommand.Type.STOP, tab.id)
+            return
+        }
         host.browserFor(tab.id)?.stopLoad()
     }
 
     fun goBack(tab: TabState) {
+        if (tab.kind == TabKind.TOR) {
+            torProcess.sendCommand(TorCommand.Type.BACK, tab.id)
+            return
+        }
         host.browserFor(tab.id)?.goBack()
     }
 
     fun goForward(tab: TabState) {
+        if (tab.kind == TabKind.TOR) {
+            torProcess.sendCommand(TorCommand.Type.FORWARD, tab.id)
+            return
+        }
         host.browserFor(tab.id)?.goForward()
     }
 
@@ -300,6 +398,41 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
 
     // -- Tor gate -------------------------------------------------------------------
 
+    fun torTabs(): List<TabState> = tabStore.tabs.filter { it.kind == TabKind.TOR }
+
+    /** Spawns the Tor child pinned to the live daemon's port,
+     *  carrying the current Tor tab set. READY is the only door:
+     *  no READY, no child, no Tor browsing — fail-closed. */
+    private fun spawnTorChild() {
+        if (!tor.ready) return
+        val port = tor.socksPort
+        if (port !in 1..65535) return
+        torProcess.spawn(torTabs(), tabStore.selectedId, port)
+    }
+
+    /** Makes sure the Tor child exists for the current tab set:
+     *  spawn it, or sync the set into the running child. */
+    fun syncTorChild() {
+        if (!tor.ready) return
+        if (torProcess.isRunning) {
+            torProcess.writeSession(torTabs(), tabStore.selectedId)
+        } else {
+            spawnTorChild()
+        }
+    }
+
+    /** The Tor session surface's action: open the Tor window, or
+     *  bring the running one forward. */
+    fun openTorWindow() {
+        if (!tor.ready) return
+        if (torProcess.isRunning) {
+            torProcess.raise()
+        } else {
+            spawnTorChild()
+        }
+        bump()
+    }
+
     /** Called from the chrome whenever the Tor state changes:
      *  keeps the shared tab store's transport gate in sync and
      *  opens the pending Tor tab the moment READY lands. */
@@ -311,17 +444,27 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
                 pendingTorTab = false
                 tabStore.open(TabKind.TOR)?.let { bump() }
             }
-            // A selected Tor tab with a recorded URL gets its
-            // browser now — and only now.
-            selectedTab?.takeIf { it.kind == TabKind.TOR }?.let { ensureBrowser(it) }
+            // Tor tabs exist (pending, restored, or recorded
+            // URLs from before READY): their browsing home is
+            // the Tor child — spawn it now, and only now.
+            if (torTabs().isNotEmpty()) spawnTorChild()
         }
         bump()
     }
 
     private fun onTorTransportLost() {
+        // Runs on the Tor manager's own thread, inside its
+        // teardown path: exit the child HERE, before the daemon
+        // finishes stopping — the browsing process dies with or
+        // before its proxy, never after it. (Blocking this
+        // thread briefly is the correct price; the UI thread
+        // only takes the state change.) The Tor TabStates stay
+        // in the strip showing the transport surface — they hold
+        // no browser in this process and load nothing.
+        torProcess.requestExit()
+        torProcess.clearSessionFiles()
         onEdt {
             tabStore.torTransportReady = false
-            host.closeAllTorBrowsers()
             bump()
         }
     }
@@ -332,10 +475,56 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
 
     fun stopTor() {
         pendingTorTab = false
+        // Ordered teardown, fail-closed: the Tor child exits
+        // FIRST (stop marker, bounded wait, destroy ladder),
+        // the session hand-off is cleared, and only then does
+        // the daemon stop. There is no moment where a live Tor
+        // browser faces a dead proxy.
+        torProcess.requestExit()
+        torProcess.clearSessionFiles()
         tor.stop()
         tabStore.torTransportReady = false
-        host.closeAllTorBrowsers()
         bump()
+    }
+
+    // -- TorProcessHost.Events ------------------------------------------------
+
+    override fun onTorWindowRunning() {
+        onEdt { bump() }
+    }
+
+    override fun onTorWindowExited(exitCode: Int?) {
+        // The Tor tabs stay in the strip; the session surface
+        // offers to reopen the window. The transport is the
+        // manager's business and is untouched by the window's
+        // exit.
+        onEdt { bump() }
+    }
+
+    override fun onTorWindowFailed(detail: String) {
+        // The detail is the child's own captured error, mirrored
+        // by TorProcessHost.failureDetail onto the session
+        // surface. Nothing was loaded — the child either never
+        // started or tore its session down.
+        onEdt { bump() }
+    }
+
+    override fun onTorLiveTabs(tabs: List<TabState>, selectedId: String?) {
+        onEdt {
+            val merged = TorSessionSync.mergeLive(
+                parentTorTabs = torTabs(),
+                liveTabs = tabs,
+                liveSelectedId = selectedId,
+                tombstones = torTombstones,
+                syncSelection = tabStore.selected?.kind == TabKind.TOR,
+            )
+            // A tombstone is spent once the child stops
+            // reporting the tab (it has processed the close).
+            val liveIds = tabs.map { it.id }.toSet()
+            torTombstones.retainAll { it in liveIds }
+            tabStore.importTorTabs(merged.tabs, merged.selectedTorId)
+            bump()
+        }
     }
 
     // -- clear data / shutdown --------------------------------------------------------
@@ -343,8 +532,10 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
     fun clearBrowsingData() {
         history.clear()
         host.clearGlobalCookies()
-        // Private and Tor tabs close with their storage (both are
-        // in-memory contexts — closing IS the wipe), and Tor stops.
+        // Private tabs close with their storage (in-memory
+        // contexts — closing IS the wipe). Tor stops: stopTor
+        // exits the Tor child first and its profile is wiped
+        // with the session, then the ephemeral tabs close here.
         stopTor()
         closeAllEphemeral()
         desktopSettings.cacheWipePending = true
@@ -358,6 +549,11 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
             runCatching { host.clearGlobalCookies() }
             desktopSettings.cacheWipePending = true
         }
+        // The Tor child exits before the daemon dies (the same
+        // ordering as stopTor — the browsing process never
+        // outlives its proxy).
+        torProcess.requestExit()
+        torProcess.clearSessionFiles()
         tor.shutdown()
         host.disposeAll()
     }
@@ -371,6 +567,24 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
             tabStore.tabs.firstOrNull { it.id == tabId }?.let { ensureBrowser(it, url) }
         }
         bump()
+    }
+
+    override fun onTabBrowserReady(tabId: String) {
+        // A private tab's browser arrived asynchronously (its
+        // isolated context was created on the CEF UI thread):
+        // the bump makes the chrome re-run its attach pass.
+        onEdt { bump() }
+    }
+
+    override fun onPrivateIsolationFailed(tabId: String) {
+        // Fail-closed, never a fallback: the tab gets NO browser
+        // and shows why, instead of browsing un-isolated on the
+        // global context (the 1.0.2 Windows defect).
+        onEdt {
+            uiFor(tabId).error = Strings.get("dt_private_isolation_failed")
+            tabStore.update(tabId) { it.copy(loading = false) }
+            bump()
+        }
     }
 
     override fun onTabUrl(tabId: String, url: String) {
@@ -435,6 +649,14 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
     }
 
     fun findInPage(tab: TabState, query: String, forward: Boolean, next: Boolean) {
+        if (tab.kind == TabKind.TOR) {
+            // Find for a Tor tab happens in the Tor window (its
+            // own find bar): bring the window forward instead of
+            // pretending this process can search a page it does
+            // not hold.
+            openTorWindow()
+            return
+        }
         val browser = host.browserFor(tab.id) ?: return
         if (query.isEmpty()) {
             browser.stopFinding(true)
@@ -531,7 +753,18 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents {
     private fun zoom(tab: TabState, delta: Double, absolute: Boolean = false) {
         val ui = uiFor(tab.id)
         ui.zoomLevel = if (absolute) 0.0 else (ui.zoomLevel + delta).coerceIn(-2.0, 3.0)
-        host.browserFor(tab.id)?.setZoomLevel(ui.zoomLevel)
+        if (tab.kind == TabKind.TOR) {
+            torProcess.sendCommand(
+                when {
+                    absolute -> TorCommand.Type.ZOOM_RESET
+                    delta > 0 -> TorCommand.Type.ZOOM_IN
+                    else -> TorCommand.Type.ZOOM_OUT
+                },
+                tab.id,
+            )
+        } else {
+            host.browserFor(tab.id)?.setZoomLevel(ui.zoomLevel)
+        }
         bump()
     }
 

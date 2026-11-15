@@ -42,3 +42,41 @@
 -dontwarn com.jogamp.newt.swt.**
 -dontwarn com.jogamp.opengl.swt.**
 -dontwarn org.apache.commons.compress.harmony.pack200.**
+
+# ---------------------------------------------------------------------
+# Coroutines service-loader keeps (Desktop 1.0.3, rider from the
+# 2026-11-15 Without-Me proof program). The 1.0.2 release jar's
+# kotlinx-coroutines-swing classes were GUTTED by ProGuard (input
+# jar 7 classes -> output 0) while the META-INF/services file
+# survived naming the missing SwingDispatcherFactory — the same
+# gutted-but-latent dispatcher defect class that broke Mail 1.0.1
+# and Academy 1.0.2 on fresh Windows installs. The keeps below are
+# the audited set Mail 1.0.2 / Academy 1.0.3 shipped: the
+# MainDispatcherFactory implementations, the Swing provider
+# itself, and the CoroutineExceptionHandler implementations, all
+# under their original names. No broad keeps.
+# ---------------------------------------------------------------------
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keep class * implements kotlinx.coroutines.internal.MainDispatcherFactory {
+    <init>();
+}
+-keep class kotlinx.coroutines.swing.SwingDispatcherFactory { *; }
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keep class * implements kotlinx.coroutines.CoroutineExceptionHandler {
+    <init>();
+}
+
+# ---------------------------------------------------------------------
+# JCEF native bindings (1.0.3). The JCEF native library resolves
+# Java methods by their exact JNI signatures. ProGuard renaming
+# ANY org.cef class — or any type appearing in a native method's
+# signature — breaks every binding: the 1.0.3 release gate caught
+# UnsatisfiedLinkError on CefBrowser_N.N_CreateBrowser (its
+# parameter list had been obfuscated), which left every tab
+# unable to create a browser. Keep the whole org.cef tree by
+# name, and never rename native methods anywhere.
+# ---------------------------------------------------------------------
+-keep class org.cef.** { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}

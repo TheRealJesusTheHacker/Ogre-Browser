@@ -27,6 +27,30 @@ class DataDirs private constructor(val root: File) {
     /** ... and the daemon's own data directory (keys, state, logs). */
     val torDataDir: File = File(torPayloadDir, "data")
 
+    /** The Tor SESSION directory (Desktop 1.0.3's second-process
+     *  design): everything the main process and the Tor child
+     *  process exchange lives here — the tab hand-off files
+     *  (tor-session.json out, tor-session-live.json back), the
+     *  port file, the command list, the stop marker, the child's
+     *  status file and log — plus the child's OWN engine profile
+     *  and engine install below. The directory is wiped and
+     *  recreated for every Tor session, and the child's profile
+     *  inside it is wiped again when the child exits: Tor storage
+     *  never outlives its session and never touches the normal
+     *  profile in either direction. */
+    val torSessionDir: File = File(root, "tor-session")
+
+    /** The Tor child's CEF root (its user-data/cache directory —
+     *  separate from [cefRoot] by construction). */
+    val torChildCefRoot: File = File(torSessionDir, "cef")
+
+    /** The Tor child's own JCEF natives install (separate so two
+     *  processes never extract into the same tree). */
+    val torChildJcefDir: File = File(torSessionDir, "jcef")
+
+    /** The Tor child's CEF log, inside the session directory. */
+    val torChildCefLog: File = File(torSessionDir, "cef.log")
+
     /** CEF's log file (warning level; the engine's own diagnostics). */
     val cefLog: File = File(root, "cef.log")
 
@@ -39,6 +63,12 @@ class DataDirs private constructor(val root: File) {
     }
 
     companion object {
+        /** Builds the dirs for an explicit root — the Tor child
+         *  process derives its root from its session directory
+         *  (the session dir's parent), so both processes agree
+         *  on every path by construction. */
+        fun forRoot(root: File): DataDirs = DataDirs(root)
+
         fun resolve(): DataDirs {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = if (xdg != null) File(xdg)

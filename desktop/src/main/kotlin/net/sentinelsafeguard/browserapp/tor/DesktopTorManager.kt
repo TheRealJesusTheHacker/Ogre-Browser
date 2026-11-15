@@ -5,47 +5,32 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import net.sentinelsafeguard.browserapp.desktop.DataDirs
-import net.sentinelsafeguard.browserapp.tabs.TorProxy
-import org.cef.browser.CefRequestContext
-import java.net.InetSocketAddress
-import java.net.Socket
-import javax.swing.SwingUtilities
 
 // ---------------------------------------------------------------------------
-// Desktop Tor transport manager: owns the bundled daemon process,
-// its control connection, and the engine's Tor request context.
+// Desktop Tor transport manager: owns the bundled daemon process
+// and its control connection. THE TRANSPORT ONLY (Desktop 1.0.3):
+// Tor browsing itself lives in a second process (TorProcessHost +
+// the Tor child), because the pinned engine binding cannot build
+// an in-process Tor context (see the 1.0.3 record). The manager's
+// contract is unchanged where it matters:
 //
 // THE READINESS RULE IS THE ANDROID RULE, decided by the shared
 // reducer (tor/TorLogic.kt): READY requires BOTH the daemon's own
 // "circuit built" signal (bootstrap-phase PROGRESS=100 TAG=done —
 // the control-protocol equivalent of the Android STATUS ON
-// broadcast) AND a successful live SOCKS5 handshake probe of the SOCKS port.
-// The Tor engine context is created only at READY, with the proxy
-// preference applied before any browser can use it; a refused
-// preference fails the start at the PREFS stage and no context
-// exists. Any exit from READY disposes the context and tells the
-// controller to close every Tor tab session — there is no state
-// in which a Tor tab can load directly. Fail-closed, like the
-// phone.
+// broadcast) AND a successful live SOCKS5 handshake probe of the
+// SOCKS port. Any exit from READY tells the controller, which
+// tears the Tor session down (child process first, daemon
+// second) — there is no state in which a Tor tab can load
+// directly. Fail-closed, like the phone.
 // ---------------------------------------------------------------------------
-
-/** What the manager needs from the engine host (CefHost). Context
- *  operations run on the AWT event thread (CEF's UI thread). */
-interface TorContextFactory {
-    /** Creates the Tor request context with its proxy preferences
-     *  already applied. Returns (context, null) on success or
-     *  (null, captured error) when the engine refuses. */
-    fun createTorContext(proxy: TorProxy): Pair<CefRequestContext?, String?>
-
-    fun disposeTorContext(context: CefRequestContext)
-}
 
 class DesktopTorManager(
     private val dirs: DataDirs,
-    private val contextFactory: TorContextFactory,
     /** Called (on the manager thread) whenever the transport
-     *  leaves READY, AFTER the context has been disposed. The
-     *  controller closes every Tor tab session in response. */
+     *  leaves READY. The controller tears the Tor session down in
+     *  response (the child process exits before the daemon is
+     *  stopped — see BrowserController.stopTor). */
     private val onTransportLost: () -> Unit,
 ) {
     var state by mutableStateOf(TorTransportState())
@@ -55,13 +40,16 @@ class DesktopTorManager(
      *  daemon has not reported one yet). */
     var bootstrap by mutableIntStateOf(-1)
 
-    @Volatile
-    var torContext: CefRequestContext? = null
-        private set
+    /** True only in the full READY state: the single gate the
+     *  tab store and the Tor process host consult. */
+    val ready: Boolean get() = state.isReady
 
-    /** True only in the full READY state WITH a live Tor context:
-     *  the single gate the tab store and the engine host consult. */
-    val ready: Boolean get() = state.isReady && torContext != null
+    /** The live daemon's SOCKS port, or -1 when no daemon is up.
+     *  Read by the Tor process host at child-spawn time (the port
+     *  is pinned into the session's port file, never re-read
+     *  under a running child — a daemon restart always cycles
+     *  the child first). */
+    val socksPort: Int get() = daemon?.socksPort ?: -1
 
     private val lock = Any()
     @Volatile private var running = false
@@ -83,19 +71,20 @@ class DesktopTorManager(
     fun stop() {
         synchronized(lock) { running = false }
         dispatch(TorEvent.StopRequested)
-        teardown(deleteContext = true)
+        teardown()
         dispatch(TorEvent.Stopped)
         bootstrap = -1
     }
 
-    /** App-exit path: kill the daemon without state ceremony. */
+    /** App-exit path: kill the daemon without state ceremony.
+     *  The controller exits the Tor child BEFORE calling this —
+     *  the browsing process never outlives its proxy. */
     fun shutdown() {
         synchronized(lock) { running = false }
         runCatching { control?.close() }
         control = null
         runCatching { daemon?.stop() }
         daemon = null
-        torContext = null
     }
 
     private fun runStart() {
@@ -119,7 +108,7 @@ class DesktopTorManager(
                 val now = System.currentTimeMillis()
                 if (now - lastProbeAt >= 1_000) {
                     lastProbeAt = now
-                    dispatch(TorEvent.ProbeResult(probe(d.socksPort), d.socksPort))
+                    dispatch(TorEvent.ProbeResult(SocksProbe.probe(d.socksPort), d.socksPort))
                 }
                 if (state.isReady) break
                 if (!d.isAlive) {
@@ -136,16 +125,10 @@ class DesktopTorManager(
                 Thread.sleep(400)
             }
             if (!running) return
-            // READY per the reducer: pin the engine context to the
-            // proxy BEFORE any Tor browser can exist. A refusal is
-            // a PREFS failure and leaves no context behind.
-            stage = TorFailureStage.PREFS
-            val proxy = TorProxy("127.0.0.1", d.socksPort)
-            val (ctx, error) = onEdt { contextFactory.createTorContext(proxy) }
-            if (ctx == null) {
-                throw TorControlException("Engine refused the Tor context: $error")
-            }
-            torContext = ctx
+            // READY per the reducer. Nothing else is owed: the
+            // Tor child process is spawned by the controller when
+            // a Tor tab actually asks for it, pinned to this
+            // daemon's port.
             watchLoop(d)
         } catch (e: Exception) {
             if (running) {
@@ -155,7 +138,7 @@ class DesktopTorManager(
                         TorFailureDetail(stage, e.message ?: e.javaClass.simpleName),
                     ),
                 )
-                teardown(deleteContext = true)
+                teardown()
                 synchronized(lock) { running = false }
             }
         }
@@ -180,7 +163,7 @@ class DesktopTorManager(
                 )
                 break
             }
-            dispatch(TorEvent.ProbeResult(probe(d.socksPort), d.socksPort))
+            dispatch(TorEvent.ProbeResult(SocksProbe.probe(d.socksPort), d.socksPort))
         }
         // If the watch ended because the transport failed, a
         // fresh start() must be possible.
@@ -210,16 +193,11 @@ class DesktopTorManager(
         )
     }
 
-    private fun teardown(deleteContext: Boolean) {
+    private fun teardown() {
         runCatching { control?.close() }
         control = null
         runCatching { daemon?.stop() }
         daemon = null
-        val ctx = torContext
-        torContext = null
-        if (deleteContext && ctx != null) {
-            runCatching { onEdt { contextFactory.disposeTorContext(ctx) } }
-        }
     }
 
     private fun dispatch(event: TorEvent) {
@@ -231,48 +209,9 @@ class DesktopTorManager(
             state = now
         }
         if (TorReadiness.leftReady(was, now)) {
-            // Fail-closed teardown: the context dies first, then
-            // the controller closes every Tor tab session.
-            val ctx = torContext
-            torContext = null
-            if (ctx != null) {
-                runCatching { onEdt { contextFactory.disposeTorContext(ctx) } }
-            }
+            // Fail-closed: the controller tears the Tor session
+            // down (child process first, then this daemon).
             onTransportLost()
         }
-    }
-
-    /** A real SOCKS5 handshake, not a bare TCP connect: greet
-     *  with [VER=5, NMETHODS=1, METHOD=0 (no auth)] and require
-     *  the exact reply [VER=5, METHOD=0]. Anything else — a plain
-     *  TCP listener, a dead circuit behind a live socket, a
-     *  non-SOCKS service — is a probe failure, so READY (which
-     *  also requires bootstrap-done) cannot be held by a socket
-     *  that merely accepts connections. */
-    private fun probe(port: Int): Boolean = runCatching {
-        Socket().use { s ->
-            s.connect(InetSocketAddress("127.0.0.1", port), 1_000)
-            s.soTimeout = 1_000
-            s.getOutputStream().apply {
-                write(byteArrayOf(0x05, 0x01, 0x00))
-                flush()
-            }
-            val reply = ByteArray(2)
-            var read = 0
-            val input = s.getInputStream()
-            while (read < reply.size) {
-                val n = input.read(reply, read, reply.size - read)
-                if (n < 0) return@runCatching false
-                read += n
-            }
-            reply[0] == 0x05.toByte() && reply[1] == 0x00.toByte()
-        }
-    }.getOrDefault(false)
-
-    private fun <T> onEdt(block: () -> T): T {
-        if (SwingUtilities.isEventDispatchThread()) return block()
-        var result: Result<T>? = null
-        SwingUtilities.invokeAndWait { result = runCatching(block) }
-        return result!!.getOrThrow()
     }
 }

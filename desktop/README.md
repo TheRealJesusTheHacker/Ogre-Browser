@@ -1,4 +1,4 @@
-# Ogre Browser Desktop 1.0.2
+# Ogre Browser Desktop 1.0.3
 
 The desktop edition of Ogre Browser (Linux `.deb` shipped; Windows
 `.exe` packaging is prepared — see "Windows" below). It is a real
@@ -17,7 +17,7 @@ verified with `javap` on the real jars, not from documentation):
 
 | Candidate | Verdict | Evidence |
 |---|---|---|
-| **JCEF / Chromium** (`me.friwi:jcefmaven` 152.0.6 → CEF 152.0.6, Chromium 152.0.7977.83) | **CHOSEN** | `CefRequestContext.createContext` + `setPreference` (per-context proxy prefs — real Tor contexts); `CefResourceRequestHandler.onBeforeResourceLoad` returning true cancels the load (real request blocking with counts); `CefRequestHandler` covers HTTPS upgrade hooks, HTTP auth, and certificate errors (refused, never bypassed); natives ship in a hash-pinned classpath jar (152 MB) extracted locally at first run — no runtime download. |
+| **JCEF / Chromium** (`me.friwi:jcefmaven` 152.0.6 → CEF 152.0.6, Chromium 152.0.7977.83) | **CHOSEN** | `CefResourceRequestHandler.onBeforeResourceLoad` returning true cancels the load (real request blocking with counts); `CefRequestHandler` covers HTTPS upgrade hooks, HTTP auth, and certificate errors (refused, never bypassed); `CefRequestContext.createContext` from CEF UI-thread callbacks gives Private tabs real isolated in-memory contexts; Tor runs in a second process pinned by the `--proxy-server` command-line switch (see the 1.0.3 notes — the binding's dictionary preferences, which an in-process Tor context would need, are unimplementable, proven at the native level); natives ship in a hash-pinned classpath jar (152 MB) extracted locally at first run — no runtime download. |
 | SWT over WebKitGTK / WebView2 | Rejected | The rendering library is a system package, not bundled (WebKitGTK absent on the target); SWT exposes no subresource-cancellation API (no real blocking or counts) and no per-context proxy (no fail-closed Tor). |
 | JavaFX WebKit | Rejected | Years-stale WebKit; no request-interception hooks at all — blocking, per-context proxying, and cookie control are all impossible. |
 | GeckoView on desktop | Impossible | No desktop target exists. |
@@ -65,25 +65,48 @@ pretend otherwise:
   parsers, the chrome logic, the string tables (EN/ES), and the
   Emerald Depth theme are compiled from the Android app's own
   sources. The shared unit suites run here too: 65 of the
-  phone's pins plus 7 desktop pins, 72/72.
+  phone's pins plus 21 desktop pins, 86/86 (the 1.0.2 README line said 7 pins / 72 — stale; the true 1.0.2 count was 65 + 9 = 74).
 - **Tab kinds:** Normal, Private (own in-memory engine context,
   wiped on close, writes nothing anywhere), and Tor.
-- **Tor is real and fail-closed.** A bundled Tor daemon (Tor
-  0.4.9.16, Tor Project expert bundle 16.0.1, sha256-verified at
-  build time) runs locally; READY requires both the daemon's
-  bootstrap-complete signal *and* a live probe of its SOCKS port
-  — the same rule as the phone. The Tor engine context is
-  created only at READY with its proxy preference applied first;
-  if the engine refuses the preference, the start fails at the
-  PREFS stage and no context exists. Leaving READY disposes the
-  context and closes every Tor tab session. A Tor tab without
-  Tor loads **nothing** — there is no direct-connection fallback
-  state. The daemon ships its GeoIP data, so the Tor Connections
-  view (live control-connection data, never stored) can show
-  relay countries — one honest plus over the phone, whose daemon
-  ships none. **Not shipped:** pluggable transports / bridges
-  (the transports are not in the package), and this is not the
-  Tor Browser fingerprint-resistance package — the app says so.
+- **Tor is real and fail-closed — and since 1.0.3 it browses
+  in a second process.** A bundled Tor daemon (Tor 0.4.9.16,
+  Tor Project expert bundle 16.0.1, sha256-verified at build
+  time) runs locally, owned by the main window's process; READY
+  requires both the daemon's bootstrap-complete signal *and* a
+  live probe of its SOCKS port — the same rule as the phone.
+  When a Tor tab is asked for at READY, a **second Ogre Browser
+  process** (the Tor window) is launched with
+  `--proxy-server=socks5://127.0.0.1:<port>` for its whole
+  engine and its own user-data directory inside a per-session
+  folder: cookies, cache and storage never mix with the main
+  window's profile in either direction. The main window keeps
+  the tab model and shows a session surface for Tor tabs; the
+  Tor window holds the actual pages. Teardown is ordered
+  fail-closed — the Tor window exits *before* the daemon stops,
+  and the child also exits on its own if the proxy stops
+  answering (three failed live probes), if the main process
+  dies, or when its last Tor tab closes; its profile is wiped
+  at exit by the child and again by the parent. The Tor
+  window's engine has **no direct-connection route at all** —
+  its only network configuration is the proxy switch, so a dead
+  proxy means failed loads, never direct ones. A Tor tab
+  without READY loads **nothing**. The daemon ships its GeoIP
+  data, so the Tor Connections view (live control-connection
+  data, never stored) can show relay countries — one honest
+  plus over the phone, whose daemon ships none. **Not shipped:**
+  pluggable transports / bridges (the transports are not in
+  the package), and this is not the Tor Browser
+  fingerprint-resistance package — the app says so.
+- **Private tabs are really isolated (fixed in 1.0.3).** A
+  private tab's in-memory context is created inside a CEF
+  callback — the CEF UI thread, the only thread the pinned
+  binding accepts context creation on. Through 1.0.2, context
+  creation was attempted from the UI thread of the app and, on
+  Windows, silently failed, so private tabs fell back to the
+  shared (global) context and were **not** isolated there. In
+  1.0.3 there is no fallback: if the isolated context cannot
+  be created, the tab gets no browser and shows an isolation
+  failure instead of browsing un-isolated.
 - **The Ogre mark** is concept A with the owner's approved
   living treatment, mirrored constant-for-constant: on Home it
   plays once (glow 0.21 → 0.30, 1.5 s in / 1.9 s out) and then
@@ -100,7 +123,11 @@ pretend otherwise:
 - All app data lives in one per-user directory:
   `~/.local/share/ogre-browser/` (XDG) — stores (JSON), engine
   profile/cache, JCEF install, Tor payload + daemon data.
-  Downloads go to the XDG Downloads folder.
+  Downloads go to the XDG Downloads folder. The Tor session
+  directory (`tor-session/` inside it) holds the two processes'
+  sync files and the Tor window's own engine profile for one
+  Tor session; it is wiped and recreated per session, and a
+  stale one left by a crash is wiped at the next start.
 - **Credential storage, honestly:** the browser keeps no
   credential vault of its own. HTTP-auth answers are handed to
   the site for that request only and never stored. Site
@@ -122,7 +149,7 @@ enforced). The Tor bundle enters only through a sha256 check
 against the Tor Project's published sum.
 
 ```
-./gradlew test           # 72 tests: 65 shared pins + 7 desktop pins
+./gradlew test           # 86 tests: 65 shared pins + 21 desktop pins
 ./gradlew packageDeb     # build/compose/binaries/main/deb/
 ./gradlew packageExe     # Windows only (see below)
 ```
@@ -166,3 +193,41 @@ Windows install:**
   opened a menu. It is now a visible, styled button that
   creates a tab on click (the Ctrl+T action, with a "New tab"
   tooltip); long-press keeps the Normal / Private / Tor menu.
+
+**1.0.3 — Tor moves to a second process; two latent defect
+classes closed:**
+
+- **In-process Tor was unimplementable with the pinned engine
+  binding** (proven at the native level in the 2026-11-15
+  first-launch proof program): the binding's context
+  operations are gated to the CEF UI thread, which app code
+  cannot post to, and its *dictionary* preferences — the proxy
+  preference is one — fail on every OS, thread and value shape
+  (`Trying to set a preference of type DICTIONARY to value of
+  type NULL`, CEF 146 and 152 alike). The 1.0.2 design (an
+  in-process Tor context with a proxy preference) therefore
+  could never work. 1.0.3 implements the second-process design
+  described above: the Tor window's engine is pinned by
+  command line, needs no preferences, and gets real process
+  isolation as a by-product. The main process's engine
+  structurally cannot create a Tor browser at all.
+- **Private tabs silently un-isolated on Windows** — fixed as
+  described above (UI-thread context creation, no fallback).
+- **Coroutines dispatcher keeps.** The 1.0.2 release jar's
+  `kotlinx-coroutines-swing` classes were gutted by ProGuard
+  (input jar 7 classes → output 0) while the services file
+  naming the missing dispatcher provider survived — the same
+  latent defect class that broke sibling apps on fresh Windows
+  installs. The desktop ProGuard rules now carry the audited
+  keeps set (the same one Mail 1.0.2 / Academy 1.0.3 shipped),
+  and the packaged jar is class-audited against its input.
+- **JCEF native-binding keeps.** The first on-box release
+  (ProGuard) package exposed a third latent defect: ProGuard
+  obfuscated a type inside the JNI signature of
+  `CefBrowser_N.N_CreateBrowser`, so the native library could
+  not resolve it (`UnsatisfiedLinkError`) and no browser could
+  be created at all — invisible in 1.0.2 because its Linux
+  package shipped the unprocessed `packageDeb` artifact and
+  its Windows proof never loaded a page. The rules now keep
+  the whole `org.cef.**` tree by name and never rename native
+  methods; the release gate loads a real page to prove it.

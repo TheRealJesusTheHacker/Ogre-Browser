@@ -532,7 +532,7 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.0.2"),
+            Strings.fmt("dt_about_version", "1.0.3"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )
@@ -598,6 +598,46 @@ fun TorStatusSurface(controller: BrowserController) {
             }
             TorStatus.READY -> {
                 NoteText(Strings.get("tor_honest_note"))
+                // Desktop 1.0.3: Tor browsing lives in the Tor
+                // window (second process). The panel reports the
+                // window's state and offers open/raise, exactly
+                // like the Tor tab's session surface.
+                Spacer(Modifier.height(8.dp))
+                when (controller.torProcess.windowState) {
+                    net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.RUNNING ->
+                        NoteText(Strings.get("dt_tor_window_body"))
+                    net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.STARTING ->
+                        NoteText(Strings.get("dt_tor_window_starting"))
+                    net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.FAILED ->
+                        Text(
+                            Strings.fmt(
+                                "dt_tor_window_failed_body",
+                                controller.torProcess.failureDetail ?: "",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SentinelAmber,
+                        )
+                    net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.NOT_RUNNING ->
+                        NoteText(Strings.get("dt_tor_window_closed"))
+                }
+                if (controller.torProcess.windowState !=
+                    net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.STARTING
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { controller.openTorWindow() }) {
+                        Text(
+                            Strings.get(
+                                if (controller.torProcess.windowState ==
+                                    net.sentinelsafeguard.browserapp.tor.TorProcessHost.WindowState.RUNNING
+                                ) {
+                                    "dt_tor_window_raise"
+                                } else {
+                                    "dt_tor_window_open"
+                                },
+                            ),
+                        )
+                    }
+                }
             }
             TorStatus.FAILED -> {
                 NoteText(Strings.get("tor_failed_generic"))
