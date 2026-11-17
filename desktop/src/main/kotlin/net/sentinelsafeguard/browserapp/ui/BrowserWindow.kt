@@ -135,6 +135,7 @@ fun BrowserWindow(controller: BrowserController) {
     ) {
         TabStrip(controller)
         OmniboxRow(controller, onClearData = { showClearData = true })
+        FavoritesBar(controller)
         val selected = controller.selectedTab
         if (selected != null && controller.uiFor(selected.id).findOpen) {
             FindBar(controller, selected)
@@ -210,6 +211,56 @@ private fun handleChromeShortcut(
         key == Key.Minus && tab != null -> { controller.zoomOut(tab); true }
         key == Key.Zero && tab != null -> { controller.zoomReset(tab); true }
         else -> false
+    }
+}
+
+// -- favorites bar ----------------------------------------------------
+
+/** The favorites bar (1.1.0): a one-row strip of the user's
+ *  favorites under the omnibox — click opens, the trailing chip
+ *  opens the full Favorites panel. Renders nothing when there
+ *  are no favorites yet. */
+@Composable
+private fun FavoritesBar(controller: BrowserController) {
+    val items = controller.bookmarks.all
+    if (items.isEmpty()) return
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(SentinelSurfaceVariant)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items.forEach { fav ->
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = SentinelContainer,
+                modifier = Modifier.clickable { controller.openUrl(fav.url) },
+            ) {
+                Text(
+                    text = fav.title.ifBlank { fav.url },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SentinelMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = SentinelContainerHigh,
+            modifier = Modifier.clickable { controller.panel = Panel.FAVORITES },
+        ) {
+            Text(
+                text = Strings.get("menu_bookmarks"),
+                style = MaterialTheme.typography.labelMedium,
+                color = SentinelGreen,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
     }
 }
 
@@ -395,13 +446,13 @@ private fun OmniboxRow(controller: BrowserController, onClearData: () -> Unit) {
         }
         if (tab.kind == TabKind.NORMAL && tab.hasPage) {
             IconButton(
-                onClick = { controller.toggleBookmark(tab) },
+                onClick = { controller.toggleFavorite(tab) },
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
-                    if (controller.isBookmarked(tab)) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    if (controller.isFavorite(tab)) Icons.Filled.Star else Icons.Filled.StarBorder,
                     contentDescription = Strings.get(
-                        if (controller.isBookmarked(tab)) "menu_remove_bookmark" else "menu_add_bookmark",
+                        if (controller.isFavorite(tab)) "menu_remove_bookmark" else "menu_add_bookmark",
                     ),
                 )
             }
@@ -426,7 +477,7 @@ private fun OmniboxRow(controller: BrowserController, onClearData: () -> Unit) {
                 HorizontalDivider()
                 DropdownMenuItem(
                     text = { Text(Strings.get("menu_bookmarks")) },
-                    onClick = { menu = false; controller.panel = Panel.BOOKMARKS },
+                    onClick = { menu = false; controller.panel = Panel.FAVORITES },
                 )
                 DropdownMenuItem(
                     text = { Text(Strings.get("menu_history")) },
@@ -910,7 +961,7 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
             OutlinedButton(onClick = { controller.newTab(TabKind.TOR) }) {
                 Text(Strings.get("menu_new_tor_tab"))
             }
-            OutlinedButton(onClick = { controller.panel = Panel.BOOKMARKS }) {
+            OutlinedButton(onClick = { controller.panel = Panel.FAVORITES }) {
                 Text(Strings.get("menu_bookmarks"))
             }
             OutlinedButton(onClick = { controller.panel = Panel.HISTORY }) {

@@ -1,4 +1,4 @@
-# Ogre Browser Desktop 1.0.3
+# Ogre Browser Desktop 1.1.0
 
 The desktop edition of Ogre Browser (Linux `.deb` shipped; Windows
 `.exe` packaging is prepared — see "Windows" below). It is a real
@@ -149,10 +149,48 @@ enforced). The Tor bundle enters only through a sha256 check
 against the Tor Project's published sum.
 
 ```
-./gradlew test           # 86 tests: 65 shared pins + 21 desktop pins
+./gradlew test           # shared pins + desktop pins (incl. the 1.1.0
+                         # Favorites import / default-browser suites)
 ./gradlew packageDeb     # build/compose/binaries/main/deb/
 ./gradlew packageExe     # Windows only (see below)
 ```
+
+## 1.1.0 — Favorites, import/export, default browser
+
+- **Bookmarks are now called Favorites** everywhere in the UI
+  (the shared string values flow in from the Android tables;
+  desktop-only overrides live in DesktopCopy). The data is
+  untouched: the same shared store and the same
+  `stores/bookmarks.json` file, so every existing bookmark is
+  simply a favorite now — no migration. The chrome gains a
+  **Favorites panel** (grouped by folder, add/remove the current
+  page) and a **favorites bar** under the omnibox.
+- **Import Favorites** (in the Favorites panel, file chooser)
+  reads Netscape HTML exports (folder nesting via `<H3>`,
+  `ADD_DATE`), Firefox JSON backups (nested `children`,
+  `dateAdded`), and Chromium `Bookmarks` JSON (`roots` →
+  bookmark_bar/other/synced; `date_added` is microseconds since
+  1601 and is converted). Only http(s) entries import,
+  duplicates by URL are skipped, folders are preserved, and the
+  panel reports added/skipped counts. Folder assignments from a
+  desktop import live in a desktop sidecar
+  (`stores/favorite-folders.json`) so the shared store format is
+  not forked. **Export** writes a Netscape HTML bookmark file
+  with folders preserved.
+- **Default browser:** Settings shows the real status and a
+  "Set as default browser" action. On Linux it uses
+  `xdg-settings get/set default-web-browser` with the app's
+  `ogre-browser.desktop` and verifies by reading the value back.
+  On Windows there is no silent set — the action opens
+  `ms-settings:defaultapps` and the copy says Windows requires
+  you to confirm Ogre in Default Apps; status there is read from
+  the http UserChoice ProgId when Windows reports one, and is
+  otherwise shown as unknown rather than guessed.
+- Shared-source note: the desktop build also lists the Android
+  crew's 1.1.0 shared files (`data/FavoritesImport.kt`,
+  `FavoritesImportTest.kt`) in its shared source/test lists;
+  until those files land in `../app`, those includes match
+  nothing and the desktop parser above carries the feature.
 
 ## Windows
 

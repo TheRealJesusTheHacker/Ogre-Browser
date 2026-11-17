@@ -9,7 +9,7 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Ogre Browser Desktop 1.0.3 — Compose Multiplatform port of the Ogre
+// Ogre Browser Desktop 1.1.0 — Compose Multiplatform port of the Ogre
 // Browser Android app.
 //
 // THE ENGINE FACT (see README.md for the full evaluation): GeckoView
@@ -25,13 +25,20 @@ plugins {
 // ---------------------------------------------------------------------------
 
 group = "net.sentinelsafeguard.browserapp"
-version = "1.0.3"
+version = "1.1.0"
 
 val jcefVersion = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
 
 val sharedMain = listOf(
     "tabs/TabModels.kt",
     "data/Stores.kt",
+    // Added by the Android crew for 1.1.0 (folder field +
+    // importFavorites in Stores.kt, shared Favorites import
+    // parser). If this file is not present yet in ../app, the
+    // include simply matches nothing and the desktop-only parser
+    // (desktop/FavoritesImportDesktop.kt) carries the feature;
+    // the entry must land with / before that file ships.
+    "data/FavoritesImport.kt",
     "data/SiteSettings.kt",
     "tor/TorLogic.kt",
     "tor/TorFailure.kt",
@@ -46,6 +53,9 @@ val sharedTests = listOf(
     "BrowserLogicTest.kt",
     "ChromeLogicTest.kt",
     "StoresTest.kt",
+    // Companion to data/FavoritesImport.kt above (Android crew,
+    // 1.1.0) — same landing note applies.
+    "FavoritesImportTest.kt",
     "SiteSettingsTest.kt",
     "TorConnectionsTest.kt",
     "TorLogicTest.kt",
@@ -309,7 +319,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
-            packageVersion = "1.0.3"
+            packageVersion = "1.1.0"
             description = "Ogre Browser — privacy-first desktop browser from Sentinel Safeguard LLC"
             vendor = "Sentinel Safeguard LLC"
             // The package icon is the Ogre mark (concept A ogre

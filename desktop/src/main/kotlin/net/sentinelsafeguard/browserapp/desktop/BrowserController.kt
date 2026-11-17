@@ -44,7 +44,7 @@ import javax.swing.SwingUtilities
 // ---------------------------------------------------------------------------
 
 enum class Panel {
-    NONE, BOOKMARKS, HISTORY, DOWNLOADS, SETTINGS, ABOUT, SHIELDS, TOR, CONNECTIONS,
+    NONE, FAVORITES, HISTORY, DOWNLOADS, SETTINGS, ABOUT, SHIELDS, TOR, CONNECTIONS,
 }
 
 data class TabUiState(
@@ -73,6 +73,12 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
     val settings = SettingsStore(JsonFile(File(dirs.storesDir, "settings.json")))
     val siteSettings = SiteSettingsStore(JsonFile(File(dirs.storesDir, "sites.json")))
     val desktopSettings = DesktopSettings(JsonFile(File(dirs.storesDir, "desktop.json")))
+
+    /** Favorites (1.1.0's user-facing name for the shared
+     *  bookmarks store — same store, same file, no migration)
+     *  keep their folder assignments in this desktop sidecar. */
+    val favoriteFolders = FavoriteFolders.fromJsonFile(File(dirs.storesDir, "favorite-folders.json"))
+    val defaultBrowser = DefaultBrowserHelper()
 
     val tabStore = TabStore()
     val shields = ShieldCounts()
@@ -359,15 +365,53 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
     // -- bookmarks / protection ---------------------------------------------------
 
     fun isBookmarked(tab: TabState): Boolean = bookmarks.contains(tab.url)
+    fun isFavorite(tab: TabState): Boolean = isBookmarked(tab)
 
     fun toggleBookmark(tab: TabState) {
         if (tab.url.isBlank()) return
         if (bookmarks.contains(tab.url)) {
             bookmarks.remove(tab.url)
+            favoriteFolders.remove(tab.url)
         } else {
             bookmarks.add(tab.kind, tab.url, tab.title, System.currentTimeMillis())
         }
         bump()
+    }
+
+    fun toggleFavorite(tab: TabState) = toggleBookmark(tab)
+
+    /** Imports favorites from a Netscape HTML, Firefox JSON or
+     *  Chromium Bookmarks file (see FavoritesImportDesktop).
+     *  Returns added/skipped counts as a FavoritesMerge: skipped
+     *  counts entries already in the library plus any the store
+     *  refused; within-file duplicates and non-http(s) entries
+     *  are already filtered by the parser. Folders are preserved
+     *  in the desktop sidecar. */
+    fun importFavorites(file: File): FavoritesMerge {
+        val parsed = FavoritesImportDesktop.parseAuto(file.readText())
+        val merge = FavoritesImportDesktop.merge(bookmarks.all.map { it.url }.toSet(), parsed)
+        val added = mutableListOf<ImportedFavorite>()
+        val folders = mutableMapOf<String, String>()
+        for (fav in merge.added) {
+            val now = if (fav.addedAtMs > 0L) fav.addedAtMs else System.currentTimeMillis()
+            if (bookmarks.add(TabKind.NORMAL, fav.url, fav.title, now)) {
+                added += fav
+                if (fav.folder.isNotBlank()) folders[fav.url] = fav.folder
+            }
+        }
+        favoriteFolders.setAll(folders)
+        bump()
+        return FavoritesMerge(added, merge.skipped + (merge.added.size - added.size))
+    }
+
+    /** Exports all favorites as a Netscape HTML bookmark file
+     *  (folders preserved); returns the number exported. */
+    fun exportFavorites(file: File): Int {
+        val favorites = bookmarks.all.map {
+            ImportedFavorite(it.url, it.title, it.addedAtMs, favoriteFolders.folderFor(it.url))
+        }
+        file.writeText(FavoritesImportDesktop.toNetscapeHtml(favorites))
+        return favorites.size
     }
 
     fun protectionOn(tab: TabState): Boolean {

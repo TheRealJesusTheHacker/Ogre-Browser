@@ -65,7 +65,8 @@ import java.text.DateFormat
 import java.util.Date
 
 // ---------------------------------------------------------------------------
-// The desktop panels: shields, bookmarks, history, downloads,
+// The desktop panels: shields, favorites (the shared bookmarks
+// store under its 1.1.0 user-facing name), history, downloads,
 // settings, about, the Tor status surface, and Tor connections.
 // Same stores, same gates, same honesty rules as the phone —
 // every claim here is one the desktop engine actually keeps
@@ -81,8 +82,8 @@ fun PanelSurface(controller: BrowserController, panel: Panel) {
                 if (tab != null) ShieldsPanel(controller, tab)
             }
         }
-        Panel.BOOKMARKS -> PanelShell(controller, Strings.get("menu_bookmarks")) {
-            BookmarksPanel(controller)
+        Panel.FAVORITES -> PanelShell(controller, Strings.get("bookmarks_title")) {
+            FavoritesPanel(controller)
         }
         Panel.HISTORY -> PanelShell(controller, Strings.get("menu_history")) {
             HistoryPanel(controller)
@@ -211,45 +212,91 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
     NoteText(Strings.get("dt_https_note"))
 }
 
-// -- bookmarks / history -------------------------------------------------
+// -- favorites / history ---------------------------------------------------
 
 @Composable
-private fun BookmarksPanel(controller: BrowserController) {
+private fun FavoritesPanel(controller: BrowserController) {
     var tick by remember { mutableIntStateOf(0) }
     @Suppress("UNUSED_EXPRESSION") tick
+    var status by remember { mutableStateOf("") }
+    // Add / remove the current page, right from the surface.
+    val tab = controller.selectedTab
+    if (tab != null && tab.kind == TabKind.NORMAL && tab.hasPage) {
+        Button(onClick = { controller.toggleFavorite(tab); tick++ }) {
+            Text(
+                Strings.get(
+                    if (controller.isFavorite(tab)) "menu_remove_bookmark" else "menu_add_bookmark",
+                ),
+            )
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = {
+            val chooser = javax.swing.JFileChooser()
+            chooser.dialogTitle = Strings.get("dt_favorites_import")
+            if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                val result = runCatching { controller.importFavorites(chooser.selectedFile) }
+                status = result.fold(
+                    onSuccess = {
+                        Strings.fmt("dt_favorites_import_result", it.added.size, it.skipped)
+                    },
+                    onFailure = { Strings.get("dt_favorites_import_failed") },
+                )
+                tick++
+            }
+        }) { Text(Strings.get("dt_favorites_import")) }
+        OutlinedButton(onClick = {
+            val chooser = javax.swing.JFileChooser()
+            chooser.dialogTitle = Strings.get("dt_favorites_export")
+            chooser.selectedFile = File("ogre-favorites.html")
+            if (chooser.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                val count = runCatching { controller.exportFavorites(chooser.selectedFile) }
+                    .getOrDefault(0)
+                status = Strings.fmt("dt_favorites_export_result", count)
+            }
+        }) { Text(Strings.get("dt_favorites_export")) }
+    }
+    if (status.isNotBlank()) NoteText(status)
     val items = controller.bookmarks.all
     if (items.isEmpty()) {
         NoteText(Strings.get("bookmarks_empty"))
         return
     }
-    items.forEach { bookmark ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { controller.openUrl(bookmark.url) }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    bookmark.title.ifBlank { bookmark.url },
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    bookmark.url,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SentinelMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(onClick = {
-                controller.bookmarks.remove(bookmark.url)
-                tick++
-            }) {
-                Icon(Icons.Filled.Delete, contentDescription = Strings.get("remove"), modifier = Modifier.size(18.dp))
+    // Grouped by folder (desktop import sidecar; unfiled first).
+    val groups = items.groupBy { controller.favoriteFolders.folderFor(it.url) }
+        .toSortedMap(compareBy<String> { it.isNotEmpty() }.thenBy { it.lowercase() })
+    groups.forEach { (folder, favs) ->
+        SectionTitle(folder.ifBlank { Strings.get("dt_favorites_unfiled") })
+        favs.forEach { bookmark ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { controller.openUrl(bookmark.url) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        bookmark.title.ifBlank { bookmark.url },
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        bookmark.url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SentinelMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = {
+                    controller.bookmarks.remove(bookmark.url)
+                    controller.favoriteFolders.remove(bookmark.url)
+                    tick++
+                }) {
+                    Icon(Icons.Filled.Delete, contentDescription = Strings.get("remove"), modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
@@ -509,6 +556,42 @@ private fun SettingsPanel(controller: BrowserController) {
         }
     }
     HorizontalDivider()
+    SectionTitle(Strings.get("dt_default_browser_section"))
+    var defaultStatus by remember { mutableStateOf(controller.defaultBrowser.status()) }
+    var defaultNote by remember { mutableStateOf("") }
+    Text(
+        when (defaultStatus.state) {
+            net.sentinelsafeguard.browserapp.desktop.DefaultState.IS_DEFAULT ->
+                Strings.get("dt_default_is_default")
+            net.sentinelsafeguard.browserapp.desktop.DefaultState.NOT_DEFAULT ->
+                Strings.fmt("dt_default_not_default", defaultStatus.reported ?: "")
+            net.sentinelsafeguard.browserapp.desktop.DefaultState.UNKNOWN ->
+                Strings.get("dt_default_unknown")
+        },
+        style = MaterialTheme.typography.bodyLarge,
+    )
+    if (controller.defaultBrowser.osKind == net.sentinelsafeguard.browserapp.desktop.OsKind.WINDOWS) {
+        NoteText(Strings.get("dt_default_windows_note"))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = {
+            val result = controller.defaultBrowser.setAsDefault()
+            defaultStatus = controller.defaultBrowser.status()
+            defaultNote = when (result) {
+                is net.sentinelsafeguard.browserapp.desktop.SetDefaultResult.Verified ->
+                    Strings.get("dt_default_verified")
+                is net.sentinelsafeguard.browserapp.desktop.SetDefaultResult.NeedsUserConfirmationInSettings ->
+                    Strings.get("dt_default_windows_opened")
+                is net.sentinelsafeguard.browserapp.desktop.SetDefaultResult.NotVerified ->
+                    Strings.get("dt_default_not_verified")
+                is net.sentinelsafeguard.browserapp.desktop.SetDefaultResult.Failed ->
+                    result.detail
+            }
+            tick++
+        }) { Text(Strings.get("dt_default_set_action")) }
+    }
+    if (defaultNote.isNotBlank()) NoteText(defaultNote)
+    HorizontalDivider()
     SectionTitle(Strings.get("settings_about_section"))
     OutlinedButton(onClick = { controller.panel = Panel.ABOUT }) {
         Text(Strings.get("dt_menu_about"))
@@ -532,7 +615,7 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.0.3"),
+            Strings.fmt("dt_about_version", "1.1.0"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )
