@@ -129,6 +129,15 @@ interface CefHostEvents {
      *  shows the isolation failure rather than browsing the tab
      *  un-isolated. */
     fun onPrivateIsolationFailed(tabId: String)
+
+    /** TOR CHILD only (1.1.1, D-02): the WebRTC leak guard
+     *  (webrtc.ip_handling_policy=disable_non_proxied_udp) could
+     *  not be applied AND verified on the CEF UI thread. The
+     *  guard is fail-closed: no Tor page has loaded or will load
+     *  in this process, and the sink must end the Tor session
+     *  with this detail on its failure surface. The main process
+     *  never receives this — it attempts no such preference. */
+    fun onTorWebRtcGuardFailed(detail: String) {}
 }
 
 /** Where one process's engine lives, and whether the process is
@@ -229,7 +238,16 @@ class CefHost(
     private val privateLock = Any()
     @Volatile private var bootstrapBrowser: CefBrowser? = null
     @Volatile private var bootstrapFrame: Frame? = null
-    @Volatile private var webrtcPrefAttempted = false
+
+    /** Tor child only (1.1.1, D-02): the WebRTC leak-guard
+     *  state. Until the guard is APPLIED (preference set AND
+     *  read back), Tor browsers are created parked on
+     *  about:blank with their real URLs held in [heldTorLoads];
+     *  on FAILED no Tor browser is created or kept. The main
+     *  process never touches this — normal/private browsing is
+     *  direct by design and sets no WebRTC preference. */
+    private val torWebRtcGuard = TorWebRtcGuard()
+    private val heldTorLoads = ConcurrentHashMap<String, String>()
 
     private val downloadCallbacks = ConcurrentHashMap<Int, CefDownloadItemCallback>()
 
@@ -277,6 +295,16 @@ class CefHost(
                         val c = built.createClient()
                         client = c
                         wireHandlers(c)
+                        if (config.torChild) {
+                            // D-02 early attempt: pin the WebRTC
+                            // leak guard BEFORE any browser exists.
+                            // A refusal here is not yet a verdict
+                            // (preference sets are thread-gated;
+                            // the CEF UI-thread attempt in
+                            // onAfterCreated decides) — see
+                            // TorWebRtcGuard.
+                            torWebRtcGuard.recordEarlyAttempt(attemptTorWebRtcPolicy())
+                        }
                         engineState = EngineState.READY
                         events.onEngineReady()
                     } catch (e: Exception) {
@@ -306,6 +334,7 @@ class CefHost(
         bootstrapFrame?.let { runCatching { it.dispose() } }
         bootstrapFrame = null
         synchronized(privateLock) { privatePending.clear() }
+        heldTorLoads.clear()
         privateContexts.values.forEach { runCatching { it.dispose() } }
         privateContexts.clear()
         runCatching { app?.dispose() }
@@ -332,6 +361,18 @@ class CefHost(
         val c = client ?: return null
         if (config.torChild) {
             if (kind != TabKind.TOR) return null
+            // D-02 fail-closed: a FAILED WebRTC guard means no
+            // Tor browser at all; a not-yet-verified guard means
+            // the browser is created parked on about:blank with
+            // its real URL held until the guard verifies (the
+            // held load is released from onAfterCreated, or
+            // never released and the session fails — no page
+            // load can complete with the guard unapplied).
+            if (!torWebRtcGuard.mayCreateBrowser) return null
+            if (!torWebRtcGuard.mayLoadRealUrl) {
+                heldTorLoads[tabId] = url
+                return createOnContext(c, tabId, kind, "about:blank", null)
+            }
             return createOnContext(c, tabId, kind, url, null)
         }
         return when (kind) {
@@ -385,6 +426,7 @@ class CefHost(
     }
 
     fun closeBrowser(tabId: String) {
+        heldTorLoads.remove(tabId)
         synchronized(privateLock) { privatePending.remove(tabId) }
         val browser = browsers.remove(tabId) ?: run {
             // A tab whose private context never arrived still owns
@@ -558,32 +600,94 @@ class CefHost(
         }
     }
 
-    /** Tor child only: pin the global context's WebRTC policy so
-     *  WebRTC cannot leak the real address around the proxy.
-     *  A SCALAR preference — the class the binding CAN apply —
-     *  set from inside a CEF callback (the UI thread), exactly
-     *  where the conviction probes proved scalar sets are
-     *  accepted. The result is logged to the child's log either
-     *  way; the proxy pin itself is the command line's, and does
-     *  not depend on this preference. */
-    private fun applyTorChildWebRtcPolicy() {
-        if (!config.torChild || webrtcPrefAttempted) return
-        webrtcPrefAttempted = true
-        val result = runCatching {
-            CefRequestContext.getGlobalContext()
-                ?.setPreference("webrtc.ip_handling_policy", "disable_non_proxied_udp")
+    /** One WebRTC-guard attempt: set the scalar preference on
+     *  the global context and READ IT BACK. Returns null only
+     *  when the preference is applied AND verified (the set
+     *  reported no error and the read-back carries the required
+     *  value); any refusal, exception, missing context or
+     *  read-back mismatch returns the captured detail. A SCALAR
+     *  preference — the class the binding CAN apply. */
+    private fun attemptTorWebRtcPolicy(): String? {
+        val outcome = runCatching {
+            val ctx = CefRequestContext.getGlobalContext()
+            when {
+                ctx == null -> "no global request context"
+                else -> {
+                    val error = ctx.setPreference(
+                        "webrtc.ip_handling_policy", "disable_non_proxied_udp",
+                    )
+                    when {
+                        error != null -> "refused: $error"
+                        ctx.getPreference("webrtc.ip_handling_policy") !=
+                            "disable_non_proxied_udp" ->
+                            "read-back mismatch: " +
+                                ctx.getPreference("webrtc.ip_handling_policy")
+                        else -> null
+                    }
+                }
+            }
         }
-        val error = result.getOrNull()
+        return if (outcome.isFailure) {
+            "threw ${outcome.exceptionOrNull()?.message ?: "unknown"}"
+        } else {
+            outcome.getOrNull()
+        }
+    }
+
+    /** Tor child only: the VERDICT WebRTC-guard attempt, run
+     *  from inside a CEF callback (the UI thread), exactly where
+     *  the conviction probes proved scalar sets are accepted.
+     *  Fail-closed since 1.1.1 (D-02 — through 1.1.0 a refusal
+     *  was only printed and browsing continued): on success the
+     *  loads held at about:blank are released; on failure every
+     *  (parked, never-loaded) browser is closed and the failure
+     *  is reported through [CefHostEvents.onTorWebRtcGuardFailed]
+     *  so the child ends its session FAILED. The proxy pin
+     *  itself is the command line's and does not depend on this
+     *  preference — this guard exists because WebRTC could
+     *  otherwise speak around the proxy. */
+    private fun applyTorChildWebRtcPolicy() {
+        if (!config.torChild) return
+        if (torWebRtcGuard.state != TorWebRtcGuard.State.PENDING) return
+        val error = attemptTorWebRtcPolicy()
+        torWebRtcGuard.recordVerdictAttempt(error)
         println(
             "ogre-tor-child: webrtc.ip_handling_policy " +
-                if (result.isFailure) {
-                    "threw ${result.exceptionOrNull()?.message}"
-                } else if (error != null) {
-                    "refused: $error"
+                if (error == null) {
+                    "applied and verified (disable_non_proxied_udp)"
                 } else {
-                    "applied (disable_non_proxied_udp)"
+                    "FAILED: $error — Tor session will not browse"
                 },
         )
+        when (torWebRtcGuard.state) {
+            TorWebRtcGuard.State.APPLIED -> {
+                // Release the held loads (on the EDT — browser
+                // calls stay off the callback thread, the same
+                // discipline as the private-context drain).
+                val held = heldTorLoads.toMap()
+                heldTorLoads.clear()
+                if (held.isNotEmpty()) {
+                    onEdt {
+                        for ((tabId, url) in held) {
+                            val browser = browsers[tabId] ?: continue
+                            if (browser.url != url) browser.loadURL(url)
+                        }
+                    }
+                }
+            }
+            TorWebRtcGuard.State.FAILED -> {
+                val detail = torWebRtcGuard.failureDetail ?: error ?: "unknown"
+                heldTorLoads.clear()
+                // Every browser here is parked on about:blank —
+                // nothing has loaded. Close them all so nothing
+                // lingers, then hand the failure to the sink,
+                // which ends the session through its status file.
+                val parked = browsers.keys.toList()
+                onEdt { parked.forEach { closeBrowser(it) } }
+                events.onTorWebRtcGuardFailed(detail)
+            }
+            TorWebRtcGuard.State.PENDING -> Unit
+        }
     }
 
     // -- handlers --------------------------------------------------------------
@@ -683,6 +787,18 @@ class CefHost(
             browser: CefBrowser, frame: CefFrame, request: CefRequest,
             userGesture: Boolean, isRedirect: Boolean,
         ): Boolean {
+            // D-01 backstop (1.1.1): in the MAIN process an .onion
+            // navigation is cancelled outright, whatever path
+            // produced it (typed, redirected, sub-frame). This
+            // process has no Tor transport: letting the load
+            // proceed would resolve the onion name through
+            // clearnet DNS. BrowserController.load routes onion
+            // URLs to Tor space before they can reach here; this
+            // is the engine-side wall behind it. The Tor child
+            // (torChild) is exempt — onion is its normal case.
+            if (!config.torChild && UrlLogic.isOnion(request.url ?: "")) {
+                return true
+            }
             // Listed domains are cancelled before they load —
             // main-frame and sub-frame NAVIGATIONS included
             // (F2: the About/README promise has no navigation
@@ -767,6 +883,12 @@ class CefHost(
                 CefRequest.ResourceType.RT_MAIN_FRAME ||
                 request.resourceType ==
                 CefRequest.ResourceType.RT_NAVIGATION_PRELOAD_MAIN_FRAME
+            // D-01 second backstop (1.1.1): a main-frame onion
+            // load that somehow passed onBeforeBrowse is still
+            // cancelled here in the main process (see there).
+            if (!config.torChild && topLevel && UrlLogic.isOnion(request.url ?: "")) {
+                return true
+            }
             val countTab = blockedCountTab(browser, request.url, topLevelNavigation = topLevel)
                 ?: return false
             events.onRequestBlocked(countTab)

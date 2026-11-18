@@ -615,7 +615,7 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.1.0"),
+            Strings.fmt("dt_about_version", "1.1.1"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )
@@ -629,6 +629,7 @@ private fun AboutPanel(controller: BrowserController) {
     AboutRow(Strings.get("dt_cookies_note"))
     AboutRow(Strings.get("dt_https_note"))
     AboutRow(Strings.fmt("dt_about_tor", "0.4.9.16"))
+    AboutRow(Strings.get("dt_about_webrtc_tor"))
     AboutRow(Strings.fmt("dt_about_data", controller.dirs.root.absolutePath))
     HorizontalDivider()
     SectionTitle(Strings.get("dt_shortcuts_title"))

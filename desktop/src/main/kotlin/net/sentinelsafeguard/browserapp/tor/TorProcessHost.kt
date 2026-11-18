@@ -35,10 +35,14 @@ import java.io.File
 //           it: there is no moment where a live Tor browser faces
 //           a dead proxy, and no code path anywhere that could
 //           re-point it at a direct connection.
-//   WIPE    when the child exits, its engine profile inside the
-//           session directory is deleted by the parent as well
-//           as by the child — Tor storage dies with the session
-//           even if the child died too hard to clean up itself.
+//   WIPE    when the child exits, the WHOLE session directory
+//           contents (sync files with Tor URLs/titles, status,
+//           logs, engine profile) are deleted — by the child on
+//           its own exit (all but the status the parent still
+//           has to read, and the parent-owned log) and by the
+//           parent after it reads that status (TorSessionWipe).
+//           Tor storage dies with the session even if the child
+//           died too hard to clean up itself.
 // ---------------------------------------------------------------------------
 
 class TorProcessHost(
@@ -93,15 +97,18 @@ class TorProcessHost(
         runCatching { JsonFile(sessionFile(SESSION_FILE)).write(json) }
     }
 
-    /** Deletes the hand-off + port files (Tor stop discipline,
-     *  mirroring the Android main process: a stopped transport
-     *  leaves no session description behind). */
+    /** Wipes the WHOLE session directory contents (Tor stop
+     *  discipline: a stopped transport leaves no session
+     *  description behind). Through 1.1.0 this deleted only the
+     *  hand-off files and left the child's status, its logs and
+     *  cef.log on disk (D-04); from 1.1.1 the sync files, the
+     *  status, the logs and the engine profile all go. Every
+     *  caller invokes this only after the child is dead (after
+     *  requestExit, or when no child is running), so nothing
+     *  the child still needs can be removed — see
+     *  TorSessionWipe for the full sequencing. */
     fun clearSessionFiles() {
-        runCatching { sessionFile(SESSION_FILE).delete() }
-        runCatching { sessionFile(PORT_FILE).delete() }
-        runCatching { sessionFile(LIVE_FILE).delete() }
-        runCatching { sessionFile(COMMANDS_FILE).delete() }
-        runCatching { sessionFile(STOP_FILE).delete() }
+        TorSessionWipe.wipeAll(dirs.torSessionDir)
     }
 
     // -- lifecycle -----------------------------------------------------------
@@ -213,9 +220,14 @@ class TorProcessHost(
         // The child's own narration, read before anything is
         // wiped: a captured failure detail outranks the exit code.
         val status = readStatus()
-        // Privacy wipe: the child's engine profile dies with the
-        // session even when the child died too hard to wipe it.
-        runCatching { dirs.torChildCefRoot.deleteRecursively() }
+        // Privacy wipe (1.1.1, D-04): the WHOLE session directory
+        // contents die with the session — sync files carrying
+        // Tor URLs/titles in plaintext, the status file just
+        // read, the child's logs and its engine profile — even
+        // when the child died too hard to wipe its own side.
+        // This runs strictly AFTER readStatus() above: the
+        // status file is the one thing the parent still needed.
+        TorSessionWipe.wipeAll(dirs.torSessionDir)
         if (status?.state == TorChildStatus.FAILED) {
             val detail = status.detail ?: "Tor window failed"
             if (windowState != WindowState.FAILED) {

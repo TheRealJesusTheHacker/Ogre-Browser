@@ -28,6 +28,7 @@ import net.sentinelsafeguard.browserapp.tabs.TabState
 import net.sentinelsafeguard.browserapp.tabs.TabStore
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import net.sentinelsafeguard.browserapp.tor.DesktopTorManager
+import net.sentinelsafeguard.browserapp.tor.OnionGate
 import net.sentinelsafeguard.browserapp.tor.TorCommand
 import net.sentinelsafeguard.browserapp.tor.TorProcessHost
 import net.sentinelsafeguard.browserapp.tor.TorSessionSync
@@ -114,6 +115,13 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         private set
 
     private var pendingTorTab = false
+
+    /** An .onion URL routed to Tor space while the transport
+     *  was not READY yet (1.1.1, D-01): it opens as the pending
+     *  Tor tab's address the moment READY lands (syncTorGate).
+     *  It is never recorded on a non-Tor tab and never reaches
+     *  this process's engine. */
+    private var pendingOnionUrl: String? = null
     private val pendingLoads = mutableMapOf<String, String>()
 
     init {
@@ -157,6 +165,16 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
     // -- tab actions -------------------------------------------------------------
 
     fun newTab(kind: TabKind, url: String = ""): TabState? {
+        // D-01 (1.1.1): an .onion address asked for in a normal
+        // or private tab is routed to Tor space instead — it is
+        // never opened as a tab of the requested kind (its name
+        // must not reach this process's engine or clearnet DNS).
+        if (kind != TabKind.TOR && url.isNotBlank() &&
+            OnionGate.decide(kind, url) == OnionGate.Decision.ROUTE_TO_TOR
+        ) {
+            routeOnionToTor(url)
+            return null
+        }
         if (kind == TabKind.TOR && !tor.ready) {
             // The shared tab store refuses Tor tabs until the
             // transport is ready (the family's rule). Starting Tor
@@ -253,7 +271,41 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         }
     }
 
+    /** Hands an .onion URL to Tor space (1.1.1, D-01): with the
+     *  transport READY it opens as a Tor tab right away; without
+     *  READY, Tor starts and the URL rides the pending-Tor-tab
+     *  path, opening the moment READY lands. Either way the
+     *  address is never loaded — or even recorded — on the
+     *  non-Tor tab that asked for it. */
+    private fun routeOnionToTor(url: String) {
+        toast(Strings.get("dt_onion_routed_to_tor"))
+        if (tor.ready) {
+            newTab(TabKind.TOR, url)
+        } else {
+            pendingOnionUrl = url
+            pendingTorTab = true
+            tor.start()
+            panel = Panel.TOR
+        }
+        bump()
+    }
+
     fun load(tab: TabState, url: String) {
+        // THE load funnel (1.1.1, D-01): every navigation path
+        // in this process flows through here — address-bar
+        // submit, openUrl (favorites/history rows), reopen,
+        // popup adoption, engine-ready replays. An .onion URL
+        // in a NORMAL or PRIVATE tab is routed to Tor space
+        // FIRST, before the URL is recorded on the tab or any
+        // engine object is touched: handed to this process's
+        // engine it would resolve through clearnet DNS and leak
+        // the hidden-service name (and could never work — this
+        // process has no Tor transport). CefHost.onBeforeBrowse
+        // carries the same rule as an engine-side backstop.
+        if (OnionGate.decide(tab.kind, url) == OnionGate.Decision.ROUTE_TO_TOR) {
+            routeOnionToTor(url)
+            return
+        }
         tabStore.update(tab.id) { it.copy(url = url) }
         bump()
         if (tab.kind == TabKind.TOR) {
@@ -292,6 +344,18 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
      *  the Tor child is running with the current tab set (the
      *  fail-closed wall: not READY -> nothing happens at all). */
     fun ensureBrowser(tab: TabState, urlOverride: String? = null) {
+        // D-01: selection, reopen and engine-ready replays reach
+        // the engine through here without passing load() — the
+        // same onion gate applies to the effective URL, so a
+        // non-Tor tab can never be given a browser for an onion
+        // address by any path.
+        val effectiveUrl = urlOverride ?: tab.url
+        if (effectiveUrl.isNotBlank() &&
+            OnionGate.decide(tab.kind, effectiveUrl) == OnionGate.Decision.ROUTE_TO_TOR
+        ) {
+            routeOnionToTor(effectiveUrl)
+            return
+        }
         if (tab.kind == TabKind.TOR) {
             if (!tor.ready) return
             if (torProcess.isRunning) {
@@ -486,7 +550,12 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         if (tor.ready && !wasReady) {
             if (pendingTorTab) {
                 pendingTorTab = false
-                tabStore.open(TabKind.TOR)?.let { bump() }
+                // A routed .onion URL (D-01) becomes the pending
+                // tab's address; a plain pending Tor tab opens
+                // blank as before.
+                val onionUrl = pendingOnionUrl
+                pendingOnionUrl = null
+                tabStore.open(TabKind.TOR, onionUrl ?: "")?.let { bump() }
             }
             // Tor tabs exist (pending, restored, or recorded
             // URLs from before READY): their browsing home is
@@ -519,6 +588,7 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
 
     fun stopTor() {
         pendingTorTab = false
+        pendingOnionUrl = null
         // Ordered teardown, fail-closed: the Tor child exits
         // FIRST (stop marker, bounded wait, destroy ladder),
         // the session hand-off is cleared, and only then does
@@ -728,6 +798,14 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
     override fun onPopup(sourceTabId: String, targetUrl: String) {
         onEdt {
             val source = tabStore.tabs.firstOrNull { it.id == sourceTabId } ?: return@onEdt
+            // D-01: a popup to an .onion address from a non-Tor
+            // tab is routed to Tor space, never adopted as a
+            // same-kind tab (adoption records the URL before
+            // load() could gate it).
+            if (OnionGate.decide(source.kind, targetUrl) == OnionGate.Decision.ROUTE_TO_TOR) {
+                routeOnionToTor(targetUrl)
+                return@onEdt
+            }
             if (source.kind == TabKind.TOR && !tor.ready) return@onEdt
             val tab = tabStore.open(source.kind, targetUrl) ?: return@onEdt
             bump()

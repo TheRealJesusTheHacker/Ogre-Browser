@@ -11,10 +11,17 @@ import net.sentinelsafeguard.browserapp.tabs.TabState
 // READY requires BOTH
 //   (a) the Tor library's own STATUS broadcast == ON (its signal
 //       that a circuit is built), AND
-//   (b) a successful TCP connect probe to 127.0.0.1:<socksPort>.
-// Either one alone is not enough: a broadcast without a listening
-// socket is a claim, and a listening socket without the circuit
-// signal is a port, not Tor.
+//   (b) a successful SOCKS5 handshake probe to
+//       127.0.0.1:<socksPort> (SocksProbe: greet 05 01 00,
+//       require the exact reply 05 00, read in full).
+// Either one alone is not enough: a broadcast without a live
+// SOCKS5 listener is a claim, and a socket that merely accepts
+// TCP connections without speaking SOCKS5 is a port, not Tor.
+// (Wording corrected in Desktop 1.1.1 / audit D-06: this file
+// called the probe a "TCP connect probe" long after the shipped
+// probe became a real SOCKS5 handshake — the desktop F3 fix,
+// the same fix Android took in 1.3.1/F-01. Comment and failure
+// text only; the reducer's behavior is unchanged.)
 //
 // FAIL-CLOSED: any transition OUT of READY closes every Tor tab
 // session. There is no state in which a Tor tab loads unproxied.
@@ -103,7 +110,7 @@ object TorReadiness {
                         failure = if (!event.ok && state.status == TorStatus.READY) {
                             TorFailureDetail(
                                 TorFailureStage.SOCKS_PROBE,
-                                "TCP probe to 127.0.0.1:${event.port} failed after READY",
+                                "SOCKS5 handshake probe to 127.0.0.1:${event.port} failed after READY",
                             )
                         } else {
                             s.failure

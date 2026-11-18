@@ -1,4 +1,4 @@
-# Ogre Browser Desktop 1.1.0
+# Ogre Browser Desktop 1.1.1
 
 The desktop edition of Ogre Browser (Linux `.deb` shipped; Windows
 `.exe` packaging is prepared — see "Windows" below). It is a real
@@ -154,6 +154,45 @@ against the Tor Project's published sum.
 ./gradlew packageDeb     # build/compose/binaries/main/deb/
 ./gradlew packageExe     # Windows only (see below)
 ```
+
+## 1.1.1 — Tor fix release (audit D-01..D-06)
+
+Fixes from the desktop Tor audit of the 1.1.0 tree
+(`TOR-AUDIT-DESKTOP-1.3.1`); no feature changes, and no
+fail-closed rule weakened:
+
+- **D-01 (HIGH):** a `.onion` address typed or opened in a
+  Normal/Private tab was handed to the main engine for a direct
+  load, leaking the onion name to clearnet DNS. Now the load
+  funnel routes `.onion` to Tor space (a Tor tab opens for it,
+  immediately or the moment Tor is READY), the tab-open, popup
+  and browser-ensure paths carry the same gate, and the engine
+  cancels any onion navigation in the main process as a
+  backstop. An onion name never reaches the main engine.
+- **D-02 (HIGH):** the Tor child's WebRTC leak guard was
+  best-effort — a refused preference only printed to a log and
+  browsing continued. Now the preference must be applied AND
+  verified (read back) before any Tor page loads: Tor browsers
+  wait parked on `about:blank`, and if the verdict attempt on
+  the CEF UI thread fails, the Tor session ends FAILED and
+  browses nothing. (Normal/private tabs make no such claim —
+  they use Chromium's standard WebRTC behavior, and the About
+  panel now says exactly that.)
+- **D-03:** the Tor child verifies the transport itself with a
+  real SOCKS5 handshake before its engine starts; a failed
+  handshake is a FAILED boot, exit 3, no engine.
+- **D-04:** the whole Tor session directory is wiped when a
+  session ends — the child wipes everything but the final
+  status the parent still has to read (and the parent-owned
+  log); the parent wipes the rest after reading it. No Tor
+  URLs or titles in plaintext outlive a session.
+- **D-05:** the daemon manager's stop→start race is closed
+  with a start generation: a stale worker can no longer tear
+  down a newer session.
+- **D-06:** the SOCKS5 handshake probe has a unit pin (a bare
+  TCP listener that says nothing must fail it), and the shared
+  readiness copy now calls the probe what it is — a SOCKS5
+  handshake, not a "TCP connect probe".
 
 ## 1.1.0 — Favorites, import/export, default browser
 

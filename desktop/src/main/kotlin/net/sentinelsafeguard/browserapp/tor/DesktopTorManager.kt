@@ -53,23 +53,38 @@ class DesktopTorManager(
 
     private val lock = Any()
     @Volatile private var running = false
+
+    /** Start generation (1.1.1, D-05): every start() begins a
+     *  new one and stop()/shutdown() invalidate it. A worker may
+     *  publish to the shared fields, dispatch, or tear down ONLY
+     *  while its captured generation is current — a stale worker
+     *  from a stop→start race cleans up only its own daemon and
+     *  leaves the new session untouched (TorStartGeneration). */
+    private val generation = TorStartGeneration()
     private var daemon: TorDaemon? = null
     private var control: TorControl? = null
     private var worker: Thread? = null
 
     fun controlOrNull(): TorControl? = if (ready) control else null
 
+    private fun active(gen: Long): Boolean = running && generation.isCurrent(gen)
+
     fun start() {
+        val gen: Long
         synchronized(lock) {
             if (running) return
             running = true
+            gen = generation.begin()
         }
         dispatch(TorEvent.StartRequested)
-        worker = Thread({ runStart() }, "ogre-tor").apply { isDaemon = true; start() }
+        worker = Thread({ runStart(gen) }, "ogre-tor").apply { isDaemon = true; start() }
     }
 
     fun stop() {
-        synchronized(lock) { running = false }
+        synchronized(lock) {
+            generation.invalidate()
+            running = false
+        }
         dispatch(TorEvent.StopRequested)
         teardown()
         dispatch(TorEvent.Stopped)
@@ -80,35 +95,56 @@ class DesktopTorManager(
      *  The controller exits the Tor child BEFORE calling this —
      *  the browsing process never outlives its proxy. */
     fun shutdown() {
-        synchronized(lock) { running = false }
+        synchronized(lock) {
+            generation.invalidate()
+            running = false
+        }
         runCatching { control?.close() }
         control = null
         runCatching { daemon?.stop() }
         daemon = null
     }
 
-    private fun runStart() {
+    private fun runStart(gen: Long) {
         var stage = TorFailureStage.SERVICE_START
+        var localDaemon: TorDaemon? = null
+        var localControl: TorControl? = null
         try {
             val payload = TorPayload.ensureExtracted(dirs.torPayloadDir)
             val d = TorDaemon.start(dirs, payload)
+            localDaemon = d
+            // A stop→start race may have superseded this worker
+            // while the daemon was starting: the daemon it made
+            // is its own to stop, and nothing is published.
+            if (!active(gen)) {
+                closeQuietly(localDaemon, localControl)
+                return
+            }
             daemon = d
             // Wait for the control listener + cookie, then auth.
             val ctl = connectControl(d)
+            localControl = ctl
+            if (!active(gen)) {
+                closeQuietly(localDaemon, localControl)
+                return
+            }
             control = ctl
             stage = TorFailureStage.BROADCAST_WAIT
             val deadline = System.currentTimeMillis() + 120_000
             var lastProbeAt = 0L
-            while (running) {
+            while (active(gen)) {
                 val progress = ctl.bootstrapProgress()
                 if (progress != null) bootstrap = progress
                 if (ctl.bootstrapDone()) {
-                    dispatch(TorEvent.Broadcast(TorReadiness.STATUS_ON))
+                    dispatchIfCurrent(gen, TorEvent.Broadcast(TorReadiness.STATUS_ON))
                 }
                 val now = System.currentTimeMillis()
                 if (now - lastProbeAt >= 1_000) {
                     lastProbeAt = now
-                    dispatch(TorEvent.ProbeResult(SocksProbe.probe(d.socksPort), d.socksPort))
+                    dispatchIfCurrent(
+                        gen,
+                        TorEvent.ProbeResult(SocksProbe.probe(d.socksPort), d.socksPort),
+                    )
                 }
                 if (state.isReady) break
                 if (!d.isAlive) {
@@ -124,14 +160,17 @@ class DesktopTorManager(
                 }
                 Thread.sleep(400)
             }
-            if (!running) return
+            if (!active(gen)) {
+                closeQuietly(localDaemon, localControl)
+                return
+            }
             // READY per the reducer. Nothing else is owed: the
             // Tor child process is spawned by the controller when
             // a Tor tab actually asks for it, pinned to this
             // daemon's port.
-            watchLoop(d)
+            watchLoop(d, gen)
         } catch (e: Exception) {
-            if (running) {
+            if (active(gen)) {
                 dispatch(
                     TorEvent.Error(
                         e.message ?: "Tor failed to start",
@@ -140,6 +179,10 @@ class DesktopTorManager(
                 )
                 teardown()
                 synchronized(lock) { running = false }
+            } else {
+                // Stale worker: its failure is not the new
+                // session's. Clean up only what it created.
+                closeQuietly(localDaemon, localControl)
             }
         }
     }
@@ -147,12 +190,13 @@ class DesktopTorManager(
     /** While READY: re-probe the proxy every 5 s (a lost probe is
      *  a lost transport — the reducer fails the state closed) and
      *  watch the daemon process itself. */
-    private fun watchLoop(d: TorDaemon) {
-        while (running && state.isReady) {
+    private fun watchLoop(d: TorDaemon, gen: Long) {
+        while (active(gen) && state.isReady) {
             Thread.sleep(5_000)
-            if (!running || !state.isReady) break
+            if (!active(gen) || !state.isReady) break
             if (!d.isAlive) {
-                dispatch(
+                dispatchIfCurrent(
+                    gen,
                     TorEvent.Error(
                         "Tor daemon exited",
                         TorFailureDetail(
@@ -163,11 +207,39 @@ class DesktopTorManager(
                 )
                 break
             }
-            dispatch(TorEvent.ProbeResult(SocksProbe.probe(d.socksPort), d.socksPort))
+            dispatchIfCurrent(gen, TorEvent.ProbeResult(SocksProbe.probe(d.socksPort), d.socksPort))
         }
         // If the watch ended because the transport failed, a
-        // fresh start() must be possible.
-        if (!state.isReady) synchronized(lock) { running = false }
+        // fresh start() must be possible — but only the CURRENT
+        // generation's worker may clear the flag; a stale worker
+        // must not make a healthy new session look stopped.
+        if (!state.isReady && generation.isCurrent(gen)) {
+            synchronized(lock) {
+                if (generation.isCurrent(gen)) running = false
+            }
+        }
+    }
+
+    /** Closes [d]/[ctl] and clears the shared fields ONLY where
+     *  they still point at these instances — a stale worker's
+     *  cleanup can never close a newer session's daemon. */
+    private fun closeQuietly(d: TorDaemon?, ctl: TorControl?) {
+        runCatching { ctl?.close() }
+        runCatching { d?.stop() }
+        synchronized(lock) {
+            if (control === ctl) control = null
+            if (daemon === d) daemon = null
+        }
+    }
+
+    /** Dispatches [event] only while [gen] is the current
+     *  generation (checked under the same lock the reducer
+     *  mutates state under, so a stop() cannot interleave). */
+    private fun dispatchIfCurrent(gen: Long, event: TorEvent) {
+        synchronized(lock) {
+            if (!generation.isCurrent(gen)) return
+            dispatch(event)
+        }
     }
 
     private fun connectControl(d: TorDaemon): TorControl {

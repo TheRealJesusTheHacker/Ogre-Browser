@@ -5,6 +5,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import net.sentinelsafeguard.browserapp.data.JsonFile
+import net.sentinelsafeguard.browserapp.tor.SocksProbe
 import net.sentinelsafeguard.browserapp.tor.TorChildArgs
 import net.sentinelsafeguard.browserapp.tor.TorChildStatus
 import net.sentinelsafeguard.browserapp.tor.TorProcessHost
@@ -57,6 +58,23 @@ object TorChildMain {
                 sessionDir,
                 "Tor proxy port file missing or invalid; the Tor window " +
                     "was not started and nothing was loaded.",
+            )
+        }
+        // D-03 (1.1.1): the child verifies the transport ITSELF
+        // before any engine exists — a real SOCKS5 handshake
+        // against the port it was handed, the same probe the
+        // parent's READY rule and this child's self-guard use.
+        // Through 1.1.0 the port file's shape was the only check
+        // and readiness meant engine-ready alone; a daemon that
+        // died between the parent's probe and this boot would
+        // have been discovered only seconds into the session.
+        // A failed handshake takes the invalid-port path exactly:
+        // FAILED status for the parent, exit 3, no engine.
+        if (!SocksProbe.probe(port!!, 2_000)) {
+            failBoot(
+                sessionDir,
+                "Tor proxy port did not answer a SOCKS5 handshake; the Tor " +
+                    "window was not started and nothing was loaded.",
             )
         }
         val controller = TorWindowController(

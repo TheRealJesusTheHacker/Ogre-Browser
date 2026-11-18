@@ -58,10 +58,12 @@ import kotlin.system.exitProcess
 //     exits on: the parent's stop marker, the parent's death,
 //     three consecutive failed SOCKS probes, its window closing,
 //     or its last Tor tab closing.
-//   - On exit it disposes the engine and wipes its profile
-//     directory; the parent wipes it again after observing the
+//   - On exit it disposes the engine and wipes the session
+//     directory (profile AND sync files — all but the final
+//     status the parent still has to read, and the parent's
+//     log); the parent wipes the rest after observing the
 //     exit, so Tor storage dies with the session even if this
-//     process dies too hard to clean up.
+//     process dies too hard to clean up (1.1.1, D-04).
 //   - Tor tabs write NO history and NO bookmarks (the shared
 //     stores refuse non-normal kinds by construction), and Tor
 //     space never writes the per-site settings store — a Tor
@@ -181,15 +183,43 @@ class TorWindowController(
             failed,
         )
         runCatching { host.disposeAll() }
-        // Wipe the Tor profile: cookies/cache/storage of this
-        // session never outlive it. The parent wipes again after
-        // observing the exit (a hard death here is covered).
+        // Wipe the session (1.1.1, D-04): the profile AND the
+        // sync files — Tor URLs/titles sit in tor-session.json,
+        // tor-session-live.json and tor-commands.json in
+        // plaintext and must not outlive the session either.
+        // The status file just written stays (the parent reads
+        // it to observe this exit) and so does the parent-owned
+        // child log; the parent wipes the whole directory after
+        // reading the status — see TorSessionWipe for the
+        // sequencing. Retried: engine files can take a moment
+        // to unlock after disposal.
         repeat(6) {
-            runCatching { dirs.torChildCefRoot.deleteRecursively() }
-            if (!dirs.torChildCefRoot.exists()) return@repeat
+            TorSessionWipe.wipeChildSide(sessionDir)
+            val remaining = runCatching { sessionDir.list() }.getOrNull()
+                ?.filter { it !in TorSessionWipe.CHILD_KEEP } ?: emptyList()
+            if (remaining.isEmpty()) return@repeat
             Thread.sleep(200)
         }
         exitProcess(code)
+    }
+
+    /** D-02 (1.1.1): the WebRTC leak guard could not be applied
+     *  and verified in this process's engine. Fail-closed: the
+     *  session ends FAILED through the status file (the parent's
+     *  failure surface shows this detail) and nothing browses —
+     *  every browser was parked on about:blank, so no page ever
+     *  loaded without the guard. */
+    override fun onTorWebRtcGuardFailed(detail: String) {
+        onEdt {
+            exit(
+                failed = "Tor browsing did not start: the WebRTC leak guard " +
+                    "(webrtc.ip_handling_policy = disable_non_proxied_udp) " +
+                    "could not be applied and verified in the Tor engine " +
+                    "($detail). Nothing was loaded — the Tor window never " +
+                    "browses without that guard.",
+                code = 3,
+            )
+        }
     }
 
     private fun writeStatus(state: String, detail: String?) {
