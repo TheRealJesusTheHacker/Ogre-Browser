@@ -1,5 +1,6 @@
 package net.sentinelsafeguard.browserapp.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -37,6 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +64,7 @@ import net.sentinelsafeguard.browserapp.tor.TorFailureStage
 import net.sentinelsafeguard.browserapp.tor.TorStatus
 import net.sentinelsafeguard.browserapp.tor.fetchConnections
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelAmber
+import org.jetbrains.skia.Image as SkiaImage
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
 import java.io.File
@@ -600,22 +607,42 @@ private fun SettingsPanel(controller: BrowserController) {
 
 // -- about --------------------------------------------------------------------
 
+// The About screen's product icon is the app icon itself — since
+// Desktop 1.1.2 that is the phone launcher icon (owner order
+// 2026-11-18: desktop icon matches the phone icon), loaded from
+// the same ogre-icon-512.png resource the window icon uses. The
+// Ogre head (OgreLogoMark) remains the in-app living mark on the
+// Home/Tor heroes; it no longer stands as the product icon here.
+private val AppIconArtwork: ImageBitmap by lazy {
+    val bytes = Thread.currentThread().contextClassLoader
+        .getResourceAsStream("ogre-icon-512.png")?.readBytes()
+        ?: error("ogre-icon-512.png missing from desktop resources")
+    SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
+}
+
+@Composable
+private fun AppIconMark() {
+    Image(
+        bitmap = AppIconArtwork,
+        contentDescription = null,
+        modifier = Modifier
+            .size(96.dp)
+            .clip(RoundedCornerShape(24.dp)),
+        contentScale = ContentScale.Crop,
+    )
+}
+
 @Composable
 private fun AboutPanel(controller: BrowserController) {
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        OgreLogoMark(
-            size = 96.dp,
-            corner = 24.dp,
-            reduced = controller.desktopSettings.reduceMotion,
-            playOnce = false,
-        )
+        AppIconMark()
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.1.1"),
+            Strings.fmt("dt_about_version", "1.1.2"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )

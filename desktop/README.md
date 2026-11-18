@@ -1,4 +1,4 @@
-# Ogre Browser Desktop 1.1.1
+# Ogre Browser Desktop 1.1.2
 
 The desktop edition of Ogre Browser (Linux `.deb` shipped; Windows
 `.exe` packaging is prepared — see "Windows" below). It is a real
@@ -155,6 +155,30 @@ against the Tor Project's published sum.
 ./gradlew packageExe     # Windows only (see below)
 ```
 
+## 1.1.2 — Icon unification (desktop icon = phone icon)
+
+Owner order 2026-11-18: the Windows/desktop icon must match the
+phone icon. Every surface that functions as the APP ICON now
+carries the Android launcher artwork (green concentric onion
+rings inside a triangle outline on dark green), rendered from
+its master `brand/sentinel-browser-icon-master.png` — verified
+pixel-identical to the phone's shipped `ic_launcher.png` at
+192×192 — by `desktop/tools/generate_icons.py`:
+
+- Windows: `desktop/packaging/ogre-icon.ico` (16/20/24/32/48/64/
+  128/256) for jpackage and the NSIS installer.
+- Linux: `desktop/packaging/ogre-icon-512.png` for jpackage
+  (installed as the `.deb`'s app icon / `.desktop` entry icon).
+- Window/taskbar icon (main + Tor child windows) and the About
+  screen's product icon load the same `ogre-icon-512.png`.
+
+The old `packaging/ogre-logo.ico` (Ogre head) is retired. The
+geometric Ogre head itself is NOT gone: it remains the in-app
+living mark on the Home/Tor heroes (`OgreLogoDesktop.kt`) with
+its breathing treatment, per the owner's standing spec — it
+simply no longer serves as the app icon. No functional changes;
+the 1.1.1 Tor fixes carry over unchanged.
+
 ## 1.1.1 — Tor fix release (audit D-01..D-06)
 
 Fixes from the desktop Tor audit of the 1.1.0 tree
@@ -260,12 +284,12 @@ Windows install:**
   the Windows payload is `tor.exe` + GeoIP data.
 - **The app icon was the default placeholder.** jpackage on
   Windows requires a `.ico`; the packaging pointed at a PNG,
-  which it silently ignores. The package icon is now the Ogre
-  mark (concept A ogre head) on both platforms:
-  `desktop/packaging/ogre-logo.ico` (multi-resolution, generated
-  from `brand/ogre-logo-master.png` by
-  `desktop/tools/generate_icons.py`) on Windows and
-  `brand/ogre-logo-512.png` on Linux; the window icon matches.
+  which it silently ignores. The package icon was then the Ogre
+  mark (concept A ogre head) on both platforms through 1.1.1;
+  since 1.1.2 it is the phone launcher icon — see the 1.1.2
+  section above (`desktop/packaging/ogre-icon.ico` on Windows,
+  `desktop/packaging/ogre-icon-512.png` on Linux; the window
+  icon matches).
 - **No visible new-tab control.** The tab strip's `+` only
   opened a menu. It is now a visible, styled button that
   creates a tab on click (the Ctrl+T action, with a "New tab"

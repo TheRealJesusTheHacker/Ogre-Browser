@@ -9,7 +9,7 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Ogre Browser Desktop 1.1.1 — Compose Multiplatform port of the Ogre
+// Ogre Browser Desktop 1.1.2 — Compose Multiplatform port of the Ogre
 // Browser Android app.
 //
 // THE ENGINE FACT (see README.md for the full evaluation): GeckoView
@@ -25,7 +25,7 @@ plugins {
 // ---------------------------------------------------------------------------
 
 group = "net.sentinelsafeguard.browserapp"
-version = "1.1.1"
+version = "1.1.2"
 
 val jcefVersion = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
 
@@ -249,10 +249,17 @@ val generateDesktopStrings = tasks.register("generateDesktopStrings") {
 }
 
 // The Ogre logo + the owner-picked launcher icon master, copied
-// out of the repo's brand dir (no copies in the tree to drift).
+// out of the repo's brand dir (no copies in the tree to drift),
+// plus the generated desktop app-icon PNG (packaging/ogre-icon-512.png,
+// rendered from the phone launcher master by
+// desktop/tools/generate_icons.py) that the window icon and the
+// About screen load as a resource.
 val prepareBrandResources = tasks.register<Copy>("prepareBrandResources") {
     from(project.file("../brand")) {
         include("ogre-logo-512.png", "sentinel-browser-icon-master.png")
+    }
+    from(project.file("packaging")) {
+        include("ogre-icon-512.png")
     }
     into(layout.buildDirectory.dir("brandRes"))
 }
@@ -319,25 +326,29 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
-            packageVersion = "1.1.1"
+            packageVersion = "1.1.2"
             description = "Ogre Browser — privacy-first desktop browser from Sentinel Safeguard LLC"
             vendor = "Sentinel Safeguard LLC"
-            // The package icon is the Ogre mark (concept A ogre
-            // head, owner ruling 2026-11-15) on both platforms.
-            // Windows REQUIRES the .ico form — through 1.0.1 this
-            // pointed at a PNG, which jpackage silently ignores on
-            // Windows, so the installer/taskbar showed the default
-            // placeholder icon. The .ico is generated from
-            // brand/ogre-logo-master.png by
-            // desktop/tools/generate_icons.py (committed output).
+            // The package icon is the PHONE launcher icon (green
+            // onion rings in a triangle) on both platforms — owner
+            // order 2026-11-18 (Desktop 1.1.2) supersedes the
+            // 2026-11-15 Ogre-head ruling for the app icon; the
+            // Ogre head remains the in-app living mark. Windows
+            // REQUIRES the .ico form — through 1.0.1 this pointed
+            // at a PNG, which jpackage silently ignores on Windows,
+            // so the installer/taskbar showed the default
+            // placeholder icon. Both icon files are generated from
+            // brand/sentinel-browser-icon-master.png (the Android
+            // launcher master) by desktop/tools/generate_icons.py
+            // (committed output).
             linux {
                 packageName = "ogre-browser"
                 appCategory = "Network"
-                iconFile.set(project.file("../brand/ogre-logo-512.png"))
+                iconFile.set(project.file("packaging/ogre-icon-512.png"))
             }
             windows {
                 packageName = "Ogre Browser"
-                iconFile.set(project.file("packaging/ogre-logo.ico"))
+                iconFile.set(project.file("packaging/ogre-icon.ico"))
                 dirChooser = true
                 menuGroup = "Sentinel Safeguard"
                 upgradeUuid = "7c2e9a41-3b6d-4f8e-a1c5-9d2b4e6f8a03"

@@ -21,12 +21,14 @@ import org.jetbrains.skia.Image as SkiaImage
 // engine) before the process exits.
 // ---------------------------------------------------------------------------
 
-// The window icon is the Ogre mark (concept A ogre head) — the
-// same artwork the packages carry (owner ruling 2026-11-15). The
-// onion-rings master remains the ANDROID launcher icon only.
+// The window icon is the PHONE launcher icon (green onion rings
+// in a triangle) — the same artwork the packages carry, so the
+// window/taskbar icon matches the phone (owner order 2026-11-18,
+// Desktop 1.1.2). The Ogre head remains the in-app living mark on
+// Home/Tor (OgreLogoDesktop.kt), not the app icon.
 internal fun windowIcon(): BitmapPainter? = runCatching {
     val bytes = Thread.currentThread().contextClassLoader
-        .getResourceAsStream("ogre-logo-512.png")?.readBytes()
+        .getResourceAsStream("ogre-icon-512.png")?.readBytes()
         ?: return null
     val bitmap: ImageBitmap = SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
     BitmapPainter(bitmap)
