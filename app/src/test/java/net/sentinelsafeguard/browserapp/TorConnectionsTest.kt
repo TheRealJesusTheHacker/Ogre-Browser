@@ -3,6 +3,7 @@ package net.sentinelsafeguard.browserapp
 import net.sentinelsafeguard.browserapp.tor.RelayView
 import net.sentinelsafeguard.browserapp.tor.TorConnectionsParsing
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,6 +119,39 @@ class TorConnectionsTest {
         assertNull(TorConnectionsParsing.parseCountry(""))
         assertNull(TorConnectionsParsing.parseCountry(null))
         assertNull(TorConnectionsParsing.parseCountry("ZZZ"))
+    }
+
+    @Test
+    fun parsePathDropsMalformedFingerprints() {
+        // F-10 (1.3.1): a hop whose fingerprint slot is not a
+        // 40-hex identity is a malformed daemon reply — dropped,
+        // never displayed and never interpolated into a GETINFO
+        // key by the fetcher. Well-formed hops keep their order.
+        val hops = TorConnectionsParsing.parsePath(
+            "\$XYZ~bad,\$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA~guardone," +
+                "\$GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG~nothex",
+        )
+        assertEquals(1, hops.size)
+        assertEquals("guardone", hops[0].nickname)
+        assertTrue(TorConnectionsParsing.isFingerprint("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
+        assertTrue(TorConnectionsParsing.isFingerprint("0123456789abcdef0123456789abcdef01234567"))
+        assertFalse(TorConnectionsParsing.isFingerprint("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
+        assertFalse(TorConnectionsParsing.isFingerprint("GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"))
+        assertFalse(TorConnectionsParsing.isFingerprint(""))
+    }
+
+    @Test
+    fun ipLiteralValidationForGetInfoKeys() {
+        // F-10: only IP-shaped tokens may reach the
+        // ip-to-country/<ip> GETINFO key.
+        assertTrue(TorConnectionsParsing.isIpLiteral("203.0.113.7"))
+        assertTrue(TorConnectionsParsing.isIpLiteral("2001:db8::1"))
+        assertFalse(TorConnectionsParsing.isIpLiteral("203.0.113.999"))
+        assertFalse(TorConnectionsParsing.isIpLiteral("1.2.3"))
+        assertFalse(TorConnectionsParsing.isIpLiteral("example.com"))
+        assertFalse(TorConnectionsParsing.isIpLiteral("203.0.113.7/24"))
+        assertFalse(TorConnectionsParsing.isIpLiteral("a b"))
+        assertFalse(TorConnectionsParsing.isIpLiteral(""))
     }
 
     @Test

@@ -221,7 +221,15 @@ class SessionHost(
             result.complete(prompt.dismiss())
         }
         session?.close()
-        if (kind != null && SessionContexts.wipeOnClose(kind)) {
+        // Wipe-on-close applies to PER-TAB contexts only
+        // (1.3.1, audit F-05): a private tab's own context dies
+        // with it. The shared Tor context must NOT be wiped here
+        // — every Tor tab carries the same TOR_CONTEXT, so this
+        // host wiping on any Tor close destroyed the surviving
+        // Tor tabs' site data. TorActivity's explicit last-Tor-
+        // tab wipe owns the Tor context (see
+        // SessionContexts.wipeContextOnClose).
+        if (kind != null && SessionContexts.wipeContextOnClose(kind)) {
             val contextId = SessionContexts.specFor(kind, tabId).contextId
             contextClearer(contextId)
         }

@@ -82,6 +82,23 @@ object SessionContexts {
      *  (wiping it would log the user out of everything); private
      *  and Tor contexts die with their tab. */
     fun wipeOnClose(kind: TabKind): Boolean = kind != TabKind.NORMAL
+
+    /** Whether the HOST wipes the context when ONE tab of this
+     *  kind closes (1.3.1, audit F-05). Only PRIVATE qualifies:
+     *  its context is per-tab (sentinel-private-<tabId>), so
+     *  wiping on close destroys exactly that tab's data. TOR's
+     *  context is SHARED by every Tor tab — a host wipe on any
+     *  single Tor close would destroy the surviving Tor tabs'
+     *  cookies/storage mid-browsing, contradicting the
+     *  documented rule ("site data is wiped when the LAST Tor
+     *  tab closes"). The Tor context's wipe-on-close is owned
+     *  by TorActivity's explicit last-Tor-tab wipe (and the
+     *  clear-data / fail-closed paths, which clear it
+     *  explicitly); NORMAL's shared context is never wiped on
+     *  close. [wipeOnClose] above stays as the kind-level
+     *  statement (a Tor context DOES die with its tabs — at the
+     *  last one); this function is the per-close host rule. */
+    fun wipeContextOnClose(kind: TabKind): Boolean = kind == TabKind.PRIVATE
 }
 
 /** The privacy gate. Every write path (history record, bookmark
@@ -217,6 +234,40 @@ class TabStore(
             selectedId = selectedTorId
         } else if (selectedId != null && _tabs.none { it.id == selectedId }) {
             selectedId = _tabs.lastOrNull()?.id
+        }
+    }
+
+    /** Restores a persisted tab session at launch (1.3.1,
+     *  SessionPersistence's parsed output). This is a RECORDING
+     *  operation, modeled on [importTorTabs]: it replaces the
+     *  store's contents and clears the closed stack (a restored
+     *  session has no closed-tab history), and it creates NO
+     *  engine session and loads NO page — the ViewModel reloads
+     *  restored NORMAL tabs through its load path afterwards.
+     *  Crucially it does NOT go through [open]: a restored TOR
+     *  tab is recorded even while [torTransportReady] is false,
+     *  and readiness is left exactly as it was — the tab sits in
+     *  the tray as a record until Tor transport is READY and the
+     *  user opens Tor space, and [open]/[reopenClosed] keep
+     *  refusing TOR until then (fail-closed, unchanged).
+     *  PRIVATE entries are dropped here too (the serializer and
+     *  parser already refuse them; this is the third gate), and
+     *  restored tabs start with a clean page state (no stale
+     *  loading/progress). Selection: [restoredSelectedId] when
+     *  it names a restored tab, else the last restored tab,
+     *  else null. */
+    fun restoreSession(restored: List<TabState>, restoredSelectedId: String?) {
+        val kept = restored
+            .filter { it.kind != TabKind.PRIVATE }
+            .distinctBy { it.id }
+            .map { it.copy(loading = false, progress = 0) }
+        _tabs.clear()
+        _tabs += kept
+        closedStack.clear()
+        selectedId = when {
+            restoredSelectedId != null && kept.any { it.id == restoredSelectedId } ->
+                restoredSelectedId
+            else -> kept.lastOrNull()?.id
         }
     }
 

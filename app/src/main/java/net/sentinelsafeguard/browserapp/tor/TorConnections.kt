@@ -117,8 +117,39 @@ object TorConnectionsParsing {
                 fingerprint = noDollar
                 nickname = null
             }
-            if (fingerprint.isBlank()) null
+            // F-10 (1.3.1, opportunistic): a fingerprint is a
+            // 40-hex-char SHA-1 identity — anything else in the
+            // fingerprint slot is a malformed daemon reply, and
+            // the hop is dropped rather than displayed or fed
+            // into a GETINFO key by the fetcher.
+            if (!isFingerprint(fingerprint)) null
             else RelayView(fingerprint.uppercase(), nickname, null, null)
+        }
+    }
+
+    /** A Tor relay fingerprint: exactly 40 hex characters. */
+    fun isFingerprint(token: String): Boolean =
+        token.length == 40 && token.all {
+            it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f'
+        }
+
+    /** Whether a token is shaped like an IP literal (IPv4 or
+     *  IPv6) — the fetcher interpolates daemon-returned IPs
+     *  into the ip-to-country GETINFO key (F-10), so only
+     *  IP-shaped tokens may reach that key. */
+    fun isIpLiteral(token: String): Boolean {
+        val t = token.trim()
+        if (t.isEmpty() || t.any { it.isWhitespace() || it == '/' }) return false
+        return if (t.contains(':')) {
+            // IPv6: hex digits, colons, and embedded-IPv4 dots.
+            t.all { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' || it == ':' || it == '.' }
+        } else {
+            // IPv4: four decimal octets, each 0..255.
+            val parts = t.split('.')
+            parts.size == 4 && parts.all { p ->
+                p.isNotEmpty() && p.length <= 3 && p.all { it.isDigit() } &&
+                    (p.toIntOrNull() ?: -1) in 0..255
+            }
         }
     }
 

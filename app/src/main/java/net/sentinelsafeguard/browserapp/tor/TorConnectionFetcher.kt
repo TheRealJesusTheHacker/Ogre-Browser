@@ -40,8 +40,14 @@ object TorConnectionFetcher {
         )
         if (circuits.isEmpty()) return ConnectionsSnapshot(circuits, streams)
 
-        // Resolve each unique relay once per poll.
+        // Resolve each unique relay once per poll. F-10
+        // (1.3.1): only well-formed tokens are interpolated
+        // into GETINFO keys — fingerprints are 40-hex (the
+        // parser already drops malformed hops; this is the
+        // second gate) and IPs must be IP-shaped before one
+        // reaches the ip-to-country key below.
         val fingerprints = circuits.flatMap { it.hops }.map { it.fingerprint }.distinct()
+            .filter { TorConnectionsParsing.isFingerprint(it) }
             .take(MAX_RELAY_LOOKUPS)
         val ipByFingerprint = mutableMapOf<String, String>()
         for (fp in fingerprints) {
@@ -53,7 +59,8 @@ object TorConnectionFetcher {
             if (ip != null) ipByFingerprint[fp] = ip
         }
         val countryByIp = mutableMapOf<String, String>()
-        for (ip in ipByFingerprint.values.distinct()) {
+        for (ip in ipByFingerprint.values.distinct()
+            .filter { TorConnectionsParsing.isIpLiteral(it) }) {
             val country = TorConnectionsParsing.parseCountry(
                 manager.controlGetInfo("ip-to-country/$ip"),
             )

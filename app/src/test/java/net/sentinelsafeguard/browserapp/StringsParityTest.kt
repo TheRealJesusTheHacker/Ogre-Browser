@@ -2,6 +2,7 @@ package net.sentinelsafeguard.browserapp
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -84,6 +85,49 @@ class StringsParityTest {
         assertTrue(
             es.getValue("settings_site_compat_music")
                 .contains("tienda de aplicaciones"),
+        )
+    }
+
+    @Test
+    fun favoritesRenameAndNewCopyArePinned() {
+        // 1.3.0 deliberate pin: the renamed surfaces must SAY
+        // Favorites/Favoritos. No earlier pin asserted the old
+        // Bookmark/Marcadores wording (the copy pins above were
+        // re-checked and still hold verbatim), so this pin is
+        // additive, not a weakening. The guidance string is
+        // EXCLUDED from the no-old-word sweep on purpose: it
+        // names the other browsers' own term
+        // ("favorites/bookmarks") because that is what their
+        // export menus call it, and it must carry the honest
+        // limit — Android gives this app no direct read of
+        // another browser's private data.
+        val en = parseStrings(File(resDir(), "values/strings.xml"))
+        val es = parseStrings(File(resDir(), "values-es/strings.xml"))
+        assertEquals("Favorites", en.getValue("menu_bookmarks"))
+        assertEquals("Add to Favorites", en.getValue("menu_add_bookmark"))
+        assertEquals("Remove favorite", en.getValue("menu_remove_bookmark"))
+        assertEquals("Favorites", en.getValue("bookmarks_title"))
+        assertEquals("Favoritos", es.getValue("menu_bookmarks"))
+        assertEquals("Quitar favorito", es.getValue("menu_remove_bookmark"))
+        assertEquals("Favoritos", es.getValue("bookmarks_title"))
+        for (key in listOf(
+            "menu_bookmarks", "menu_add_bookmark", "menu_remove_bookmark",
+            "bookmarks_title", "bookmarks_empty", "clear_history_confirm",
+            "clear_data_body", "private_tab_note",
+        )) {
+            assertFalse("EN $key still says bookmark", en.getValue(key).contains("ookmark"))
+            assertFalse("ES $key still says marcador", es.getValue(key).contains("arcador"))
+        }
+        assertTrue(en.getValue("favorites_import_guidance").contains("private data"))
+        assertTrue(en.getValue("favorites_import_guidance").contains("export"))
+        assertTrue(es.getValue("favorites_import_guidance").contains("datos privados"))
+        assertEquals(
+            "Set Ogre Browser as default",
+            en.getValue("default_browser_set_button"),
+        )
+        assertEquals(
+            "Establecer Ogre Browser como predeterminado",
+            es.getValue("default_browser_set_button"),
         )
     }
 

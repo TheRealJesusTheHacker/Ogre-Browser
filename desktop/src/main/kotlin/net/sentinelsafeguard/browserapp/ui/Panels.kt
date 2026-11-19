@@ -28,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import net.sentinelsafeguard.browserapp.data.DownloadProgress
 import net.sentinelsafeguard.browserapp.data.DownloadState
+import net.sentinelsafeguard.browserapp.data.RecommendedLinks
 import net.sentinelsafeguard.browserapp.data.SearchEngine
 import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.desktop.BrowserController
@@ -63,6 +66,8 @@ import net.sentinelsafeguard.browserapp.tor.ConnectionsSnapshot
 import net.sentinelsafeguard.browserapp.tor.TorFailureStage
 import net.sentinelsafeguard.browserapp.tor.TorStatus
 import net.sentinelsafeguard.browserapp.tor.fetchConnections
+import net.sentinelsafeguard.browserapp.ui.ChromeLogic
+import net.sentinelsafeguard.browserapp.ui.FavoritesTab
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelAmber
 import org.jetbrains.skia.Image as SkiaImage
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
@@ -221,8 +226,89 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
 
 // -- favorites / history ---------------------------------------------------
 
+/** The Favorites surfaces' tab strip (1.2.0, parity item 3):
+ *  ONE strip shared by the main window's Favorites panel and
+ *  the Tor window's in-space Favorites surface, so the two can
+ *  never drift — YOURS, then RECOMMENDED, the order
+ *  ChromeLogic.FavoritesTabs pins. Mirrors the phone's shared
+ *  FavoritesTabRow (ui/ListScreens.kt). */
+@Composable
+fun FavoritesTabStrip(
+    selected: FavoritesTab,
+    onSelect: (FavoritesTab) -> Unit,
+) {
+    TabRow(selectedTabIndex = ChromeLogic.FavoritesTabs.indexOf(selected)) {
+        ChromeLogic.FavoritesTabs.forEach { tab ->
+            Tab(
+                selected = tab == selected,
+                onClick = { onSelect(tab) },
+                text = {
+                    Text(
+                        Strings.get(
+                            when (tab) {
+                                FavoritesTab.YOURS -> "bookmarks_title"
+                                FavoritesTab.RECOMMENDED ->
+                                    "favorites_tab_recommendations"
+                            },
+                        ),
+                    )
+                },
+            )
+        }
+    }
+}
+
+/** The Recommendation tab's content (1.2.0, parity item 3):
+ *  the bundled Sentinel links (data/Recommendations.kt) as
+ *  plain rows — a tap opens the link through [onOpen], and
+ *  there is NO remove affordance: the set is shipped with the
+ *  app, never enters the favorites store, and nothing here can
+ *  edit or delete it. Shared by both spaces; each space passes
+ *  its own open path (the Tor window's loads through Tor). */
+@Composable
+fun RecommendedLinkRows(onOpen: (String) -> Unit) {
+    NoteText(Strings.get("favorites_recommended_note"))
+    RecommendedLinks.All.forEach { link ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onOpen(link.url) }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    Strings.get("rec_" + link.key),
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    link.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun FavoritesPanel(controller: BrowserController) {
+    var favoritesTab by remember { mutableStateOf(FavoritesTab.YOURS) }
+    FavoritesTabStrip(favoritesTab) { favoritesTab = it }
+    when (favoritesTab) {
+        FavoritesTab.YOURS -> UserFavoritesPanel(controller)
+        FavoritesTab.RECOMMENDED -> RecommendedLinkRows(
+            onOpen = { controller.openUrl(it) },
+        )
+    }
+}
+
+@Composable
+private fun UserFavoritesPanel(controller: BrowserController) {
     var tick by remember { mutableIntStateOf(0) }
     @Suppress("UNUSED_EXPRESSION") tick
     var status by remember { mutableStateOf("") }
@@ -269,8 +355,9 @@ private fun FavoritesPanel(controller: BrowserController) {
         NoteText(Strings.get("bookmarks_empty"))
         return
     }
-    // Grouped by folder (desktop import sidecar; unfiled first).
-    val groups = items.groupBy { controller.favoriteFolders.folderFor(it.url) }
+    // Grouped by folder (the store's own folder field since
+    // the 1.2.0 convergence; unfiled first).
+    val groups = items.groupBy { it.folder }
         .toSortedMap(compareBy<String> { it.isNotEmpty() }.thenBy { it.lowercase() })
     groups.forEach { (folder, favs) ->
         SectionTitle(folder.ifBlank { Strings.get("dt_favorites_unfiled") })
@@ -299,7 +386,6 @@ private fun FavoritesPanel(controller: BrowserController) {
                 }
                 IconButton(onClick = {
                     controller.bookmarks.remove(bookmark.url)
-                    controller.favoriteFolders.remove(bookmark.url)
                     tick++
                 }) {
                     Icon(Icons.Filled.Delete, contentDescription = Strings.get("remove"), modifier = Modifier.size(18.dp))
@@ -642,7 +728,7 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.1.2"),
+            Strings.fmt("dt_about_version", "1.2.0"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )

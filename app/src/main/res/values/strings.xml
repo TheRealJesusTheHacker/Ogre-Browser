@@ -22,16 +22,17 @@
     <!-- Menu -->
     <string name="menu_new_tab">New tab</string>
     <string name="menu_new_private_tab">New private tab</string>
-    <string name="menu_bookmarks">Bookmarks</string>
+    <string name="menu_bookmarks">Favorites</string>
     <string name="menu_history">History</string>
     <string name="menu_downloads">Downloads</string>
     <string name="menu_find">Find in page</string>
     <string name="menu_share">Share page</string>
     <string name="menu_open_in">Open in another app</string>
-    <string name="menu_add_bookmark">Bookmark this page</string>
-    <string name="menu_remove_bookmark">Remove bookmark</string>
+    <string name="menu_add_bookmark">Add to Favorites</string>
+    <string name="menu_remove_bookmark">Remove favorite</string>
     <string name="menu_clear_data">Clear browsing data</string>
     <string name="menu_settings">Settings</string>
+    <string name="menu_about">About</string>
     <string name="menu_desktop_site">Desktop site</string>
 
     <!-- Tab tray -->
@@ -60,14 +61,14 @@
     <string name="shields_ublock_unknown">State not known yet</string>
     <string name="shields_https_label">Connection</string>
 
-    <!-- Bookmarks / history -->
-    <string name="bookmarks_title">Bookmarks</string>
-    <string name="bookmarks_empty">No bookmarks yet. Open a page and choose “Bookmark this page”.</string>
+    <!-- Favorites / history (keys keep their historical names) -->
+    <string name="bookmarks_title">Favorites</string>
+    <string name="bookmarks_empty">No favorites yet. Open a page and choose “Add to Favorites”, or import favorites from another browser below.</string>
     <string name="history_title">History</string>
     <string name="history_empty">No history yet. Pages you visit in normal tabs appear here; private tabs never write history.</string>
     <string name="remove">Remove</string>
     <string name="clear_history">Clear history</string>
-    <string name="clear_history_confirm">Clear all browsing history? Bookmarks are kept.</string>
+    <string name="clear_history_confirm">Clear all browsing history? Favorites are kept.</string>
     <string name="clear">Clear</string>
     <string name="cancel">Cancel</string>
     <string name="close">Close</string>
@@ -93,7 +94,7 @@
 
     <!-- Clear data -->
     <string name="clear_data_title">Clear browsing data</string>
-    <string name="clear_data_body">Clears the engine\'s cookies, site data, caches and auth sessions, plus this app\'s history list. Private and Tor tabs are closed, Tor tab records are removed, and Tor site data is wiped — right away if Tor space is open, otherwise the next time Tor starts, before anything loads. Bookmarks, downloaded files and the downloads list are kept.</string>
+    <string name="clear_data_body">Clears the engine\'s cookies, site data, caches and auth sessions, plus this app\'s history list. Private and Tor tabs are closed, Tor tab records are removed, and Tor site data is wiped — right away if Tor space is open, otherwise the next time Tor starts, before anything loads. Favorites, downloaded files and the downloads list are kept.</string>
     <string name="clear_data_done">Browsing data cleared</string>
     <string name="clear_data_failed">The engine did not confirm the clear. Some data may remain.</string>
 
@@ -121,7 +122,7 @@
     <!-- Errors / misc -->
     <string name="error_page_title">This page could not be loaded</string>
     <string name="error_page_body">The engine reported: %1$s</string>
-    <string name="private_tab_note">Private tab — nothing from this tab is kept: no history, no bookmarks, and its cookies and site data live apart and are wiped when the tab closes. One exception: a file you download from this tab is saved to Downloads and listed there, like any download.</string>
+    <string name="private_tab_note">Private tab — nothing from this tab is kept: no history, no favorites, and its cookies and site data live apart and are wiped when the tab closes. One exception: a file you download from this tab is saved to Downloads and listed there, like any download.</string>
     <string name="share_chooser">Share page</string>
     <string name="open_in_chooser">Open in…</string>
     <string name="no_other_app">No other app can open this link</string>
@@ -143,6 +144,9 @@
     <string name="tor_indicator">TOR</string>
     <string name="tor_honest_note">Tor tabs route through the Tor network. This is not the full Tor Browser fingerprint-resistance package. Normal and private tabs never use Tor.</string>
     <string name="tor_http_note">Tor routing is on, but this page itself is not HTTPS — its content is not encrypted end to end.</string>
+    <string name="tor_onion_note">This is an onion service: the connection itself is encrypted end to end by the onion protocol, so HTTPS is not needed here.</string>
+    <string name="tor_onion_rerouted">Onion addresses open in Tor space — taking you there now.</string>
+    <string name="tor_profile_fallback_note">Note: the separate Tor profile was refused on this device, so this space shares the browser\'s default profile storage. Tor routing is unaffected.</string>
     <string name="tor_home_note">This tab routes through Tor. Enter an address to begin — .onion addresses work here.</string>
     <string name="tor_connecting_body">Tor is building a circuit. No page loads until the connection is confirmed — a Tor tab never loads without Tor.</string>
     <string name="tor_failed_generic">Tor could not connect. No page was loaded without Tor.</string>
@@ -185,7 +189,7 @@
     <string name="tor_notification_text">Tor stays connected while Tor tabs are open.</string>
     <string name="tor_permission_rationale">Ogre Browser needs notification permission to show the status Android requires while Tor stays connected in the background.</string>
     <string name="tor_settings_section">Tor</string>
-    <string name="tor_settings_body">Tor tabs route through the Tor network in a separate, proxy-pinned space. This is not the full Tor Browser fingerprint-resistance package; it routes traffic through Tor but does not make this browser identical to Tor Browser. Normal and private tabs never use Tor. Tor tab addresses are kept in the tab tray so your Tor tabs are still there when you return; Tor tabs never write history or bookmarks, and their site data is wiped when the last Tor tab closes. Downloads started in Tor space are saved to the device Downloads folder and listed in Downloads with their address.</string>
+    <string name="tor_settings_body">Tor tabs route through the Tor network in a separate, proxy-pinned space. This is not the full Tor Browser fingerprint-resistance package; it routes traffic through Tor but does not make this browser identical to Tor Browser. Normal and private tabs never use Tor. Open tabs are kept and restored when the app relaunches: normal tabs reload their pages, and Tor tab addresses are kept in the tab tray so your Tor tabs are still there when you return — a restored Tor tab loads no page until Tor has reconnected and you open Tor space. Private tabs are never kept or restored. Tor tabs never write history or favorites, and their site data is wiped when the last Tor tab closes. Downloads started in Tor space are saved to the device Downloads folder and listed in Downloads with their address.</string>
     <string name="tor_shields_note">Tor space shields. Dashboard is not available in Tor space.</string>
 
     <!-- Auth prompt -->
@@ -226,4 +230,36 @@
     <string name="site_compat_use_standard">Use standard behavior</string>
     <string name="site_compat_restore_rule">Restore compatibility rule</string>
     <string name="site_compat_clear_choice">Clear saved choice</string>
+    <!-- Favorites import / export + default browser (1.3.0).
+         The string KEYS for the renamed surfaces above keep
+         their historical bookmark names (internal only); every
+         value the user sees says Favorites. -->
+    <string name="favorites_import">Import Favorites</string>
+    <string name="favorites_export">Export Favorites</string>
+    <string name="favorites_import_guidance">To bring favorites from another browser: in that browser, export your favorites/bookmarks as an HTML file (Firefox can also save a JSON backup), then tap Import Favorites and pick that file. Android does not let Ogre Browser read another browser\'s private data directly, so importing always starts from a file you export yourself.</string>
+    <string name="favorites_import_result">Import finished: %1$d added, %2$d skipped</string>
+    <string name="favorites_import_failed">That file could not be read as a favorites export. Nothing was imported.</string>
+    <string name="favorites_export_done">Favorites exported</string>
+    <string name="favorites_export_failed">The favorites file could not be written. Nothing was exported.</string>
+    <string name="favorites_in_folder">Folder: %1$s</string>
+    <!-- 1.3.6: the Favorites screen's Recommendation tab —
+         Sentinel's own important links, bundled with the app
+         (data/Recommendations.kt); the rec_* titles key off
+         that file's entry keys. -->
+    <string name="favorites_tab_recommendations">Recommendations</string>
+    <string name="favorites_recommended_note">Sentinel\'s own important links, saved with the app. They can\'t be edited or removed.</string>
+    <string name="rec_main_site">Main site</string>
+    <string name="rec_products">Products</string>
+    <string name="rec_trust">Trust / verify the LLC</string>
+    <string name="rec_command">Sentinel Command</string>
+    <string name="rec_academy">Sentinel Academy</string>
+    <string name="rec_demo">Command demo</string>
+    <string name="rec_yelp">Yelp listing</string>
+    <string name="rec_mail">Sentinel Mail</string>
+    <string name="settings_default_browser_section">Default browser</string>
+    <string name="default_browser_status_default">Ogre Browser is your default browser</string>
+    <string name="default_browser_status_not_default">Ogre Browser is not your default browser</string>
+    <string name="default_browser_set_button">Set Ogre Browser as default</string>
+    <string name="home_default_browser_banner">Make Ogre Browser your default browser, so web links open here.</string>
+    <string name="dismiss">Dismiss</string>
 </resources>

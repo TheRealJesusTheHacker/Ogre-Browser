@@ -56,6 +56,7 @@ fun main(args: Array<String>) {
             icon = windowIcon(),
             state = rememberWindowState(width = 1280.dp, height = 860.dp),
         ) {
+            controller.frameProvider = { window }
             SentinelTheme {
                 BrowserWindow(controller)
             }

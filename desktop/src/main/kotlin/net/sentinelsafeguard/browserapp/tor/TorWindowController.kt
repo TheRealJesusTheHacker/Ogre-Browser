@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import net.sentinelsafeguard.browserapp.data.Bookmark
+import net.sentinelsafeguard.browserapp.data.BookmarksStore
 import net.sentinelsafeguard.browserapp.data.DownloadProgress
 import net.sentinelsafeguard.browserapp.data.DownloadRecord
 import net.sentinelsafeguard.browserapp.data.DownloadState
@@ -25,6 +27,7 @@ import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tabs.TabState
 import net.sentinelsafeguard.browserapp.tabs.TabStore
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
+import net.sentinelsafeguard.browserapp.ui.ToolbarDestination
 import org.cef.callback.CefAuthCallback
 import org.json.JSONObject
 import java.io.File
@@ -68,9 +71,13 @@ import kotlin.system.exitProcess
 //     stores refuse non-normal kinds by construction), and Tor
 //     space never writes the per-site settings store — a Tor
 //     tab's protection choice is session-only, like the phone.
-//     Downloads ARE recorded (a download is a deliberate act and
-//     the file lands in the shared Downloads folder), through
-//     the same DownloadsStore the main window reads.
+//     The one store this process READS is the favorites store:
+//     the in-space Favorites surface (1.2.0) is navigation only
+//     — read at open time, never written from here, exactly the
+//     phone's Tor-space rule. Downloads ARE recorded (a download
+//     is a deliberate act and the file lands in the shared
+//     Downloads folder), through the same DownloadsStore the
+//     main window reads.
 // ---------------------------------------------------------------------------
 
 /** Per-tab UI state owned by this window (the main window's
@@ -107,6 +114,13 @@ class TorWindowController(
     val downloads = DownloadsStore(JsonFile(File(dirs.storesDir, "downloads.json")))
     val desktopSettings = DesktopSettings(JsonFile(File(dirs.storesDir, "desktop.json")))
 
+    /** The favorites store, READ-ONLY in this process (1.2.0):
+     *  the in-space Favorites surface reads it at open time and
+     *  a tap loads through this window's own load funnel — no
+     *  code path here calls a mutating method on it, and the
+     *  surface offers no add/remove/import affordance. */
+    val bookmarks = BookmarksStore(JsonFile(File(dirs.storesDir, "bookmarks.json")))
+
     val tabStore = TabStore()
     val shields = ShieldCounts()
 
@@ -119,6 +133,17 @@ class TorWindowController(
     var pendingAuth by mutableStateOf<TorAuthRequest?>(null)
         private set
     var statusText by mutableStateOf("")
+
+    /** Whether the in-space Favorites surface is showing
+     *  (1.2.0). The list itself is re-read from the store at
+     *  open time ([favoritesSnapshot]), so a favorite the main
+     *  window added a moment ago is already here. */
+    var favoritesOpen by mutableStateOf(false)
+        private set
+
+    /** Sequence for surface requests to the parent (each ask is
+     *  consumed exactly once — see TorSurfaceRequest). */
+    private var surfaceRequestSeq = 0L
 
     /** Set by the window builder so RAISE commands can bring the
      *  Tor window forward. */
@@ -347,6 +372,55 @@ class TorWindowController(
         // Session-only: Tor space never writes the per-site store.
         uiFor(tab.id).protectionOverride = on
         bump()
+    }
+
+    // -- favorites surface / main-window hand-back (1.2.0) ------------------
+
+    /** Opens the in-space Favorites surface. The list is read
+     *  fresh from the store at open time (the phone's Tor-space
+     *  rule) — this process never writes the file. */
+    fun showFavorites() {
+        favoritesOpen = true
+        bump()
+    }
+
+    fun hideFavorites() {
+        favoritesOpen = false
+        bump()
+    }
+
+    /** The user's favorites as the surface shows them: a fresh
+     *  read of the shared store (read-only here). */
+    fun favoritesSnapshot(): List<Bookmark> = bookmarks.all
+
+    /** A tap on a favorite or a recommended link: the surface
+     *  closes and the URL loads in the selected Tor tab through
+     *  THIS controller's load funnel — the Tor-pinned engine is
+     *  the only engine in the process, so the page travels
+     *  through Tor like everything else in the space. The menu
+     *  can never become a load path around the funnel: this is
+     *  the funnel. */
+    fun openFavorite(url: String) {
+        val tab = selectedTab ?: return
+        favoritesOpen = false
+        load(tab, url)
+        bump()
+    }
+
+    /** Asks the MAIN window to open a surface that lives there
+     *  (Settings / About — ChromeLogic.torActionFor's
+     *  OPEN_*_IN_MAIN destinations): a sequenced request on the
+     *  session channel, consumed exactly once by the parent,
+     *  which opens the panel and raises its window. The request
+     *  names a panel and nothing else; it is never a load. */
+    fun requestSurface(destination: ToolbarDestination) {
+        surfaceRequestSeq += 1
+        val request = TorSurfaceRequest(surfaceRequestSeq, destination.name)
+        runCatching {
+            JsonFile(File(sessionDir, TorProcessHost.REQUEST_FILE)).write(
+                JSONObject(TorSurfaceRequest.encode(request)),
+            )
+        }
     }
 
     // -- find ---------------------------------------------------------------

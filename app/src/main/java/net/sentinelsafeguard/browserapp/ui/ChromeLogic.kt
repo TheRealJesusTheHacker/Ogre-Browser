@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import net.sentinelsafeguard.browserapp.tabs.SchemeClass
 import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelText
 
 // ---------------------------------------------------------------------------
@@ -49,6 +50,45 @@ enum class OmniboxIndicator { TOR, SECURE, INSECURE, LOCAL, INTERNAL, PRIVATE, S
 /** What the omnibox's trailing edge offers. */
 enum class OmniboxTrailing { NONE, RELOAD, STOP }
 
+/** The app surfaces the top toolbar exposes (1.3.5, owner
+ *  order 2026-11-18): the 3-dot overflow carries all three,
+ *  and FAVORITES also gets the dedicated star button beside
+ *  the shield. The same three destinations, in the same
+ *  order, ride both spaces' toolbars — one product, one
+ *  chrome language. */
+enum class ToolbarDestination { FAVORITES, SETTINGS, ABOUT }
+
+/** What tapping a toolbar destination does in Tor space.
+ *  FAVORITES opens IN the space: the list is read-only there
+ *  and a tap loads the favorite in the selected Tor tab, so
+ *  it travels through Tor like everything else in the space
+ *  (favorites are still only CREATED from normal tabs — this
+ *  is navigation only). SETTINGS and ABOUT live in the main
+ *  process, so the space hands back and the main window opens
+ *  the very same sub-screens — the 1.1.1 Tor-connections
+ *  hand-off pattern, extended. */
+enum class TorToolbarAction {
+    OPEN_FAVORITES_IN_SPACE,
+    OPEN_SETTINGS_IN_MAIN,
+    OPEN_ABOUT_IN_MAIN,
+}
+
+/** The toolbar shield's face (1.3.6, owner design correction
+ *  2026-11-18): OUTLINE at rest, SOLID when the shield is
+ *  active — "active" is the shield's own existing protection
+ *  indication, the blocked-count badge condition (see
+ *  [ChromeLogic.shieldFaceFor]); no new state is invented. */
+enum class ShieldFace { OUTLINE, SOLID }
+
+/** The Favorites screen's tabs (1.3.6, owner order
+ *  2026-11-18): YOURS is the user's own favorites, managed
+ *  exactly as before; RECOMMENDED is the bundled Sentinel
+ *  link set (data/Recommendations.kt) — shipped with the
+ *  app, never user-created, never editable or removable.
+ *  The same two tabs, in this order, ride the Favorites
+ *  screen in the main window and in Tor space. */
+enum class FavoritesTab { YOURS, RECOMMENDED }
+
 object ChromeLogic {
 
     /** The omnibox pill height: inside the family's 48–52dp
@@ -87,4 +127,79 @@ object ChromeLogic {
             hasPage || alwaysShow -> OmniboxTrailing.RELOAD
             else -> OmniboxTrailing.NONE
         }
+
+    /** The 3-dot overflow's surface entries, in order —
+     *  identical in the main toolbar and the Tor space toolbar
+     *  (1.3.5). The main menu interleaves them with its tab and
+     *  page actions; the Tor menu carries exactly these three. */
+    val OverflowDestinations: List<ToolbarDestination> = listOf(
+        ToolbarDestination.FAVORITES,
+        ToolbarDestination.SETTINGS,
+        ToolbarDestination.ABOUT,
+    )
+
+    /** The dedicated button beside the shield: a second, direct
+     *  route to FAVORITES, in addition to the overflow entry. */
+    val StarDestination: ToolbarDestination = ToolbarDestination.FAVORITES
+
+    /** The toolbar accent for the shield and the 3-dot overflow
+     *  button (1.3.6, owner design correction 2026-11-18): the
+     *  Emerald Depth signal green (#00E676) — the same emerald
+     *  the count badge and the omnibox's secure indicator
+     *  already carry. Named here so a test can pin it: in the
+     *  owner's 1.3.5 screenshot both icons rendered with the
+     *  default content color (dark), which is exactly the
+     *  implicit-default failure this file exists to prevent. */
+    val ToolbarIconTint: Color = SentinelGreen
+
+    /** The shield's face for a tab: SOLID once the shield has
+     *  blocked anything on it, OUTLINE while it has blocked
+     *  nothing. The condition is the badge's own — the count
+     *  badge renders exactly when [shieldsTotal] > 0 — so the
+     *  filled shield and the badge always agree, and the face
+     *  invents no state the shield did not already carry. */
+    fun shieldFaceFor(shieldsTotal: Int): ShieldFace =
+        if (shieldsTotal > 0) ShieldFace.SOLID else ShieldFace.OUTLINE
+
+    /** The Favorites screen's tabs, in order — identical in
+     *  the main window and in Tor space (1.3.6). */
+    val FavoritesTabs: List<FavoritesTab> = listOf(
+        FavoritesTab.YOURS,
+        FavoritesTab.RECOMMENDED,
+    )
+
+    /** A toolbar destination's main-window sub-screen. */
+    fun subScreenFor(destination: ToolbarDestination): SubScreen = when (destination) {
+        ToolbarDestination.FAVORITES -> SubScreen.FAVORITES
+        ToolbarDestination.SETTINGS -> SubScreen.SETTINGS
+        ToolbarDestination.ABOUT -> SubScreen.ABOUT
+    }
+
+    /** A toolbar destination's behavior in Tor space (see
+     *  [TorToolbarAction]): Favorites stays in the space so a
+     *  tap loads through Tor; Settings and About hand back to
+     *  the main window, which owns those screens. */
+    fun torActionFor(destination: ToolbarDestination): TorToolbarAction =
+        when (destination) {
+            ToolbarDestination.FAVORITES -> TorToolbarAction.OPEN_FAVORITES_IN_SPACE
+            ToolbarDestination.SETTINGS -> TorToolbarAction.OPEN_SETTINGS_IN_MAIN
+            ToolbarDestination.ABOUT -> TorToolbarAction.OPEN_ABOUT_IN_MAIN
+        }
+
+    /** Which main-window sub-screen a returning Tor space asked
+     *  for, if any (the TorActivity result extras). By
+     *  construction at most one request flag is set per exit —
+     *  each hand-off finishes the space immediately — and the
+     *  priority here (connections, then settings, then about)
+     *  only orders the impossible. */
+    fun subScreenForTorReturn(
+        openConnections: Boolean,
+        openSettings: Boolean,
+        openAbout: Boolean,
+    ): SubScreen? = when {
+        openConnections -> SubScreen.TOR_CONNECTIONS
+        openSettings -> SubScreen.SETTINGS
+        openAbout -> SubScreen.ABOUT
+        else -> null
+    }
 }

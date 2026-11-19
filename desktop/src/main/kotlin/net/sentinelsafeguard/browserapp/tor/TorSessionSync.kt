@@ -40,6 +40,10 @@ import org.json.JSONObject
 // tor-child-status.json (starting / browsing / failed+detail /
 // exited) so the parent's failure surface can quote the child's
 // own captured error instead of inventing one.
+//
+// SURFACE REQUESTS — the child asks the parent to open a
+// main-window surface (Settings / About from its 3-dot menu) in
+// tor-surface-request.json; see TorSurfaceRequest below.
 // ---------------------------------------------------------------------------
 
 data class TorCommand(
@@ -186,6 +190,45 @@ data class TorChildStatus(
             val state = o.optString("state")
             if (state.isBlank()) return null
             TorChildStatus(state, o.optString("detail").ifBlank { null })
+        }.getOrNull()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SURFACE REQUESTS — the child's half of the toolbar hand-back
+// (Desktop 1.2.0, parity item 1). The Tor window's 3-dot menu
+// carries the same three destinations as the phone's
+// (ChromeLogic.OverflowDestinations); Favorites opens inside
+// the Tor window, but Settings and About live in the MAIN
+// window (ChromeLogic.torActionFor: OPEN_SETTINGS_IN_MAIN /
+// OPEN_ABOUT_IN_MAIN). The child therefore writes a sequenced
+// request to tor-surface-request.json; the parent polls it,
+// consumes each sequence number exactly once, opens the panel
+// and raises its own window. A request is never a load path:
+// it names a main-window panel and nothing else, and the
+// parent maps the name through ChromeLogic.subScreenFor, so
+// an unknown or corrupt file is ignored, never acted on.
+// ---------------------------------------------------------------------------
+
+data class TorSurfaceRequest(
+    val seq: Long,
+    /** A ChromeLogic.ToolbarDestination name (SETTINGS / ABOUT). */
+    val destination: String,
+) {
+    companion object {
+        fun encode(request: TorSurfaceRequest): String =
+            JSONObject()
+                .put("seq", request.seq)
+                .put("destination", request.destination)
+                .toString()
+
+        /** Defensive decode: a missing/corrupt file is no
+         *  request, never a phantom panel. */
+        fun parse(text: String): TorSurfaceRequest? = runCatching {
+            val o = JSONObject(text)
+            val destination = o.optString("destination")
+            if (destination.isBlank() || !o.has("seq")) return null
+            TorSurfaceRequest(o.optLong("seq"), destination)
         }.getOrNull()
     }
 }

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -27,6 +29,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +49,7 @@ import net.sentinelsafeguard.browserapp.BuildConfig
 import net.sentinelsafeguard.browserapp.R
 import net.sentinelsafeguard.browserapp.data.DownloadProgress
 import net.sentinelsafeguard.browserapp.data.DownloadState
+import net.sentinelsafeguard.browserapp.data.RecommendedLinks
 import net.sentinelsafeguard.browserapp.data.SearchEngine
 import net.sentinelsafeguard.browserapp.engine.Downloads
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
@@ -55,7 +60,7 @@ import java.text.DateFormat
 import java.util.Date
 
 // ---------------------------------------------------------------------------
-// Bookmarks, history, downloads, settings — the first-class list
+// Favorites, history, downloads, settings — the first-class list
 // surfaces. Each is a working surface: rows open pages, remove
 // buttons remove, settings controls write through to the store
 // and take effect immediately. The settings privacy section is
@@ -83,10 +88,11 @@ fun ListScreens(
             Text(
                 stringResource(
                     when (screen) {
-                        SubScreen.BOOKMARKS -> R.string.bookmarks_title
+                        SubScreen.FAVORITES -> R.string.bookmarks_title
                         SubScreen.HISTORY -> R.string.history_title
                         SubScreen.DOWNLOADS -> R.string.downloads_title
                         SubScreen.SETTINGS -> R.string.settings_title
+                        SubScreen.ABOUT -> R.string.settings_about_section
                         SubScreen.TOR_CONNECTIONS -> R.string.tor_connections_title
                         SubScreen.NONE -> R.string.app_name
                     },
@@ -96,10 +102,11 @@ fun ListScreens(
         }
         HorizontalDivider()
         when (screen) {
-            SubScreen.BOOKMARKS -> BookmarksList(vm, onOpenUrl)
+            SubScreen.FAVORITES -> FavoritesList(vm, onOpenUrl)
             SubScreen.HISTORY -> HistoryList(vm, onOpenUrl)
             SubScreen.DOWNLOADS -> DownloadsList()
             SubScreen.SETTINGS -> SettingsList(vm, onTorConnections)
+            SubScreen.ABOUT -> AboutList()
             SubScreen.TOR_CONNECTIONS -> TorConnectionsScreen(vm)
             SubScreen.NONE -> Unit
         }
@@ -107,23 +114,186 @@ fun ListScreens(
 }
 
 @Composable
-private fun BookmarksList(vm: BrowserViewModel, onOpenUrl: (String) -> Unit) {
-    val bookmarks by vm.bookmarks.collectAsState()
+private fun FavoritesList(vm: BrowserViewModel, onOpenUrl: (String) -> Unit) {
+    // 1.3.6 (owner order): the Favorites screen carries two
+    // tabs — the user's own favorites, managed exactly as
+    // before, and the Recommendation tab carrying the
+    // bundled Sentinel links. The creation gate is untouched:
+    // favorites are still created only from normal tabs, and
+    // the bundled set is never written to the user's store.
+    var tab by remember { mutableStateOf(FavoritesTab.YOURS) }
+    Column(Modifier.fillMaxSize()) {
+        FavoritesTabRow(selected = tab, onSelect = { tab = it })
+        when (tab) {
+            FavoritesTab.YOURS -> UserFavoritesList(vm, onOpenUrl)
+            FavoritesTab.RECOMMENDED -> RecommendedFavoritesList(onOpenUrl)
+        }
+    }
+}
+
+/** The Favorites screens' tab strip (1.3.6) — ONE strip
+ *  shared by the main window and Tor space (TorActivity
+ *  renders this same composable) so the two Favorites
+ *  surfaces can never drift: YOURS, then RECOMMENDED, the
+ *  order ChromeLogic.FavoritesTabs pins. */
+@Composable
+internal fun FavoritesTabRow(
+    selected: FavoritesTab,
+    onSelect: (FavoritesTab) -> Unit,
+) {
+    TabRow(selectedTabIndex = ChromeLogic.FavoritesTabs.indexOf(selected)) {
+        ChromeLogic.FavoritesTabs.forEach { tab ->
+            Tab(
+                selected = tab == selected,
+                onClick = { onSelect(tab) },
+                text = {
+                    Text(
+                        stringResource(
+                            when (tab) {
+                                FavoritesTab.YOURS -> R.string.bookmarks_title
+                                FavoritesTab.RECOMMENDED ->
+                                    R.string.favorites_tab_recommendations
+                            },
+                        ),
+                    )
+                },
+            )
+        }
+    }
+}
+
+/** A bundled recommendation's localized title resource: the
+ *  string "rec_<key>" for the entry's key
+ *  (data/Recommendations.kt owns the keys; both locales
+ *  carry every title — pinned by RecommendationsTest). An
+ *  unknown key is a build error made loud, never a silent
+ *  wrong title. */
+internal fun recommendedTitleRes(key: String): Int = when (key) {
+    "main_site" -> R.string.rec_main_site
+    "products" -> R.string.rec_products
+    "trust" -> R.string.rec_trust
+    "command" -> R.string.rec_command
+    "academy" -> R.string.rec_academy
+    "demo" -> R.string.rec_demo
+    "yelp" -> R.string.rec_yelp
+    "mail" -> R.string.rec_mail
+    else -> error("unknown recommended link key: $key")
+}
+
+/** The Recommendation tab's content (1.3.6): the bundled
+ *  Sentinel links as plain rows — a tap opens the link in
+ *  the current tab like any favorite, and there is NO
+ *  remove affordance (onRemove = null): the set is shipped
+ *  with the app, not user data, and nothing here can edit
+ *  or delete it. */
+@Composable
+private fun RecommendedFavoritesList(onOpenUrl: (String) -> Unit) {
     val reduced = rememberReducedMotion()
     val entrance = rememberListEntrance(active = true, reduced = reduced)
-    if (bookmarks.isEmpty()) {
-        EmptyNote(stringResource(R.string.bookmarks_empty))
-        return
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Text(
+            stringResource(R.string.favorites_recommended_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = SentinelMuted,
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.fillMaxSize()) {
+            itemsIndexed(RecommendedLinks.All) { index, link ->
+                UrlRow(
+                    title = stringResource(recommendedTitleRes(link.key)),
+                    url = link.url,
+                    modifier = Modifier.listEntrance(entrance, index),
+                    onClick = { onOpenUrl(link.url) },
+                    onRemove = null,
+                )
+            }
+        }
     }
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
-        itemsIndexed(bookmarks) { index, bookmark ->
-            UrlRow(
-                title = bookmark.title,
-                url = bookmark.url,
-                modifier = Modifier.listEntrance(entrance, index),
-                onClick = { onOpenUrl(bookmark.url) },
-                onRemove = { vm.removeBookmark(bookmark.url) },
-            )
+}
+
+@Composable
+private fun UserFavoritesList(vm: BrowserViewModel, onOpenUrl: (String) -> Unit) {
+    val bookmarks by vm.bookmarks.collectAsState()
+    val context = LocalContext.current
+    val reduced = rememberReducedMotion()
+    val entrance = rememberListEntrance(active = true, reduced = reduced)
+    // Import / export (1.3.0) run through the system document
+    // picker: the owner exports a file from their other browser
+    // and picks it here, and picks where the export lands. The
+    // guidance copy says why — Android gives this app no way to
+    // read another browser's private data directly.
+    var resultText by remember { mutableStateOf<String?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val content = runCatching {
+            context.contentResolver.openInputStream(uri)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull()
+        resultText = if (content.isNullOrBlank()) {
+            context.getString(R.string.favorites_import_failed)
+        } else {
+            val result = vm.importFavorites(content)
+            if (result.added == 0 && result.skipped == 0) {
+                // Nothing parseable in the file at all.
+                context.getString(R.string.favorites_import_failed)
+            } else {
+                context.getString(
+                    R.string.favorites_import_result, result.added, result.skipped,
+                )
+            }
+        }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/html"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            val stream = context.contentResolver.openOutputStream(uri, "wt")
+                ?: throw java.io.IOException("no output stream for export")
+            stream.bufferedWriter(Charsets.UTF_8).use { it.write(vm.exportFavoritesHtml()) }
+        }.isSuccess
+        resultText = context.getString(
+            if (ok) R.string.favorites_export_done else R.string.favorites_export_failed,
+        )
+    }
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Text(
+            stringResource(R.string.favorites_import_guidance),
+            style = MaterialTheme.typography.bodySmall,
+            color = SentinelMuted,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = {
+                importLauncher.launch(
+                    arrayOf("text/html", "application/json", "text/plain", "*/*"),
+                )
+            }) { Text(stringResource(R.string.favorites_import)) }
+            TextButton(onClick = { exportLauncher.launch("ogre-favorites.html") }) {
+                Text(stringResource(R.string.favorites_export))
+            }
+        }
+        resultText?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (bookmarks.isEmpty()) {
+            EmptyNote(stringResource(R.string.bookmarks_empty))
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                itemsIndexed(bookmarks) { index, bookmark ->
+                    UrlRow(
+                        title = bookmark.title,
+                        url = bookmark.url,
+                        folder = bookmark.folder,
+                        modifier = Modifier.listEntrance(entrance, index),
+                        onClick = { onOpenUrl(bookmark.url) },
+                        onRemove = { vm.removeBookmark(bookmark.url) },
+                    )
+                }
+            }
         }
     }
 }
@@ -258,7 +428,17 @@ private fun DownloadsList() {
 
 @Composable
 private fun SettingsList(vm: BrowserViewModel, onTorConnections: () -> Unit = {}) {
+    val context = LocalContext.current
     val reduced = rememberReducedMotion()
+    // Default browser (1.3.0): the status is computed live from
+    // the platform (RoleManager on API 29+, intent resolution
+    // below it — data/DefaultBrowser.kt decides), and the
+    // set-default button launches the system's own flow,
+    // falling back to the default-apps settings screen.
+    var isDefaultBrowser by remember { mutableStateOf(isOgreDefaultBrowser(context)) }
+    val defaultBrowserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { isDefaultBrowser = isOgreDefaultBrowser(context) }
     val torState by vm.torStateFlow.collectAsState()
     val playbackDiag by
         net.sentinelsafeguard.browserapp.media.PlaybackDiagnostics.snapshot.collectAsState()
@@ -435,6 +615,23 @@ private fun SettingsList(vm: BrowserViewModel, onTorConnections: () -> Unit = {}
         }
         item {
             Spacer(Modifier.height(18.dp))
+            SectionLabel(stringResource(R.string.settings_default_browser_section))
+            Text(
+                stringResource(
+                    if (isDefaultBrowser) {
+                        R.string.default_browser_status_default
+                    } else {
+                        R.string.default_browser_status_not_default
+                    },
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (!isDefaultBrowser) {
+                TextButton(onClick = {
+                    defaultBrowserLauncher.launch(buildDefaultBrowserIntent(context))
+                }) { Text(stringResource(R.string.default_browser_set_button)) }
+            }
+            Spacer(Modifier.height(18.dp))
             SectionLabel(stringResource(R.string.settings_general_section))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -453,15 +650,33 @@ private fun SettingsList(vm: BrowserViewModel, onTorConnections: () -> Unit = {}
             }
             Spacer(Modifier.height(18.dp))
             SectionLabel(stringResource(R.string.settings_about_section))
-            OgreLogoMark(size = 72.dp, corner = 16.dp, reduced = reduced)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                stringResource(R.string.settings_about_body, BuildConfig.VERSION_NAME),
-                style = MaterialTheme.typography.bodyMedium,
-                color = SentinelMuted,
-            )
+            AboutBody(reduced = reduced)
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** The About surface's content — the app mark and the honest
+ *  attribution body. ONE source for both places About appears:
+ *  the bottom of Settings (where it has always lived) and, since
+ *  1.3.5, its own top-level screen reached from the toolbar's
+ *  3-dot menu in both spaces. */
+@Composable
+private fun AboutBody(reduced: Boolean) {
+    OgreLogoMark(size = 72.dp, corner = 16.dp, reduced = reduced)
+    Spacer(Modifier.height(12.dp))
+    Text(
+        stringResource(R.string.settings_about_body, BuildConfig.VERSION_NAME),
+        style = MaterialTheme.typography.bodyMedium,
+        color = SentinelMuted,
+    )
+}
+
+@Composable
+private fun AboutList() {
+    val reduced = rememberReducedMotion()
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        AboutBody(reduced = reduced)
     }
 }
 
@@ -493,6 +708,7 @@ private fun PrivacyRow(text: String) {
 private fun UrlRow(
     title: String,
     url: String,
+    folder: String = "",
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onRemove: (() -> Unit)?,
@@ -518,6 +734,15 @@ private fun UrlRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (folder.isNotBlank()) {
+                Text(
+                    stringResource(R.string.favorites_in_folder, folder),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         IconButton(onClick = { copyToClipboard(context, url) }) {
             Icon(Icons.Filled.ContentCopy, stringResource(R.string.copy_address))

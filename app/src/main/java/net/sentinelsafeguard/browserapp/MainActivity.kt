@@ -46,5 +46,11 @@ class MainActivity : ComponentActivity() {
         // this call is a no-op and the media foreground service
         // carries playback through screen-off and app switches.
         vm.onAppBackgrounded()
+        // Persistent tabs (1.3.1): backstop flush — the
+        // ViewModel already persists on every tab change, so
+        // this is normally a no-op; it exists so leaving or
+        // closing the app can never lose the last tab state
+        // even if a change somehow bypassed the publish path.
+        vm.flushPersistedSession()
     }
 }

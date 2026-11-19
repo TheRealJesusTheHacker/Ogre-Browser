@@ -36,7 +36,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -441,25 +441,48 @@ private fun OmniboxRow(controller: BrowserController, onClearData: () -> Unit) {
                 enabled = tab.hasPage,
                 modifier = Modifier.size(36.dp),
             ) {
-                Icon(Icons.Filled.Shield, contentDescription = Strings.get("shields_title"))
-            }
-        }
-        if (tab.kind == TabKind.NORMAL && tab.hasPage) {
-            IconButton(
-                onClick = { controller.toggleFavorite(tab) },
-                modifier = Modifier.size(36.dp),
-            ) {
+                // Emerald spec (1.2.0, parity item 2 — the
+                // phone's 1.3.6 owner correction): the shield is
+                // emerald OUTLINE at rest and SOLID emerald once
+                // it has blocked anything, the face bound to the
+                // badge's own condition via the shared
+                // ChromeLogic.shieldFaceFor, so face and badge
+                // always agree.
                 Icon(
-                    if (controller.isFavorite(tab)) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    contentDescription = Strings.get(
-                        if (controller.isFavorite(tab)) "menu_remove_bookmark" else "menu_add_bookmark",
-                    ),
+                    if (ChromeLogic.shieldFaceFor(blocked) == ShieldFace.SOLID) {
+                        Icons.Filled.Shield
+                    } else {
+                        Icons.Outlined.Shield
+                    },
+                    contentDescription = Strings.get("shields_title"),
+                    tint = ChromeLogic.ToolbarIconTint,
                 )
             }
         }
+        // The Favorites star (1.2.0, parity item 1): a
+        // NAVIGATION button to the Favorites panel, always
+        // present beside the shield in the shared emerald —
+        // ChromeLogic.StarDestination names it. (Through 1.1.2
+        // this slot held a favorite TOGGLE shown only on normal
+        // tabs with a page; add/remove favorite lives in the
+        // 3-dot menu now, where the phone keeps it.)
+        IconButton(
+            onClick = { controller.openToolbarDestination(ChromeLogic.StarDestination) },
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                Icons.Filled.Star,
+                contentDescription = Strings.get("menu_bookmarks"),
+                tint = ChromeLogic.ToolbarIconTint,
+            )
+        }
         Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Filled.MoreVert, contentDescription = null)
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = null,
+                    tint = ChromeLogic.ToolbarIconTint,
+                )
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
@@ -474,10 +497,39 @@ private fun OmniboxRow(controller: BrowserController, onClearData: () -> Unit) {
                     text = { Text(Strings.get("menu_new_tor_tab")) },
                     onClick = { menu = false; controller.newTab(TabKind.TOR) },
                 )
+                // The spec's menu order (1.2.0, parity item 1 —
+                // the phone's 1.3.5 menu): Forward, then the
+                // page-conditional Add/Remove favorite, then the
+                // surface destinations. Desktop-only entries
+                // (Reopen closed tab, Zoom) stay after Find.
+                DropdownMenuItem(
+                    text = { Text(Strings.get("forward")) },
+                    enabled = tab.canGoForward,
+                    onClick = { menu = false; controller.goForward(tab) },
+                )
+                if (tab.hasPage) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                Strings.get(
+                                    if (controller.isFavorite(tab)) {
+                                        "menu_remove_bookmark"
+                                    } else {
+                                        "menu_add_bookmark"
+                                    },
+                                ),
+                            )
+                        },
+                        onClick = { menu = false; controller.toggleFavorite(tab) },
+                    )
+                }
                 HorizontalDivider()
                 DropdownMenuItem(
                     text = { Text(Strings.get("menu_bookmarks")) },
-                    onClick = { menu = false; controller.panel = Panel.FAVORITES },
+                    onClick = {
+                        menu = false
+                        controller.openToolbarDestination(ToolbarDestination.FAVORITES)
+                    },
                 )
                 DropdownMenuItem(
                     text = { Text(Strings.get("menu_history")) },
@@ -516,11 +568,17 @@ private fun OmniboxRow(controller: BrowserController, onClearData: () -> Unit) {
                 )
                 DropdownMenuItem(
                     text = { Text(Strings.get("menu_settings")) },
-                    onClick = { menu = false; controller.panel = Panel.SETTINGS },
+                    onClick = {
+                        menu = false
+                        controller.openToolbarDestination(ToolbarDestination.SETTINGS)
+                    },
                 )
                 DropdownMenuItem(
                     text = { Text(Strings.get("dt_menu_about")) },
-                    onClick = { menu = false; controller.panel = Panel.ABOUT },
+                    onClick = {
+                        menu = false
+                        controller.openToolbarDestination(ToolbarDestination.ABOUT)
+                    },
                 )
             }
         }

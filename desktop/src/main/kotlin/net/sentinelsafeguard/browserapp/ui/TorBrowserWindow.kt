@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,14 +27,19 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,12 +88,21 @@ import javax.swing.JPanel
 // own tab strip, omnibox, viewport, find bar and status bar —
 // the same estate styling and the same component shapes as the
 // main window, scoped to what a Tor window is. Every tab here is
-// a Tor tab; there is no other kind in this process. No bookmark
-// star (Tor tabs cannot be bookmarked — the shared stores refuse
-// them by construction), no history surface (Tor tabs write
-// none), no settings surface (the main window owns settings).
-// Find is this window's own; downloads land in the shared store
-// and are managed from the main window.
+// a Tor tab; there is no other kind in this process. Find is
+// this window's own; downloads land in the shared store and are
+// managed from the main window.
+//
+// 1.2.0 (parity items 1–3): the chrome language is now the
+// phone's in full — the emerald shield face (outline at rest,
+// solid when active), the Favorites star beside it, and a 3-dot
+// menu carrying exactly the three shared destinations
+// (ChromeLogic.OverflowDestinations). Favorites opens IN this
+// space as a read-only, two-tab surface (yours + the bundled
+// Recommendations) whose taps load through Tor; Settings and
+// About hand back to the main window over the session channel.
+// Tor tabs still cannot CREATE favorites — the shared stores
+// refuse them by construction — and Tor tabs write no history,
+// so neither surface exists here as a writing surface.
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -105,10 +120,10 @@ fun TorBrowserWindow(controller: TorWindowController) {
             TorFindBar(controller, selected)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (showShields && selected != null) {
-                TorShieldsPanel(controller, selected)
-            } else {
-                TorViewport(controller)
+            when {
+                controller.favoritesOpen -> TorFavoritesSurface(controller)
+                showShields && selected != null -> TorShieldsPanel(controller, selected)
+                else -> TorViewport(controller)
             }
         }
         TorStatusBar(controller)
@@ -220,6 +235,18 @@ private fun TorTabStrip(controller: TorWindowController) {
 @Composable
 private fun TorOmniboxRow(controller: TorWindowController, onShields: () -> Unit) {
     val tab = controller.selectedTab ?: return
+    var menu by remember { mutableStateOf(false) }
+    // One dispatch for the star and every menu destination —
+    // the shared behavior split (ChromeLogic.torActionFor):
+    // Favorites opens in this space; Settings and About hand
+    // back to the main window over the session channel.
+    val onDestination: (ToolbarDestination) -> Unit = { destination ->
+        when (ChromeLogic.torActionFor(destination)) {
+            TorToolbarAction.OPEN_FAVORITES_IN_SPACE -> controller.showFavorites()
+            TorToolbarAction.OPEN_SETTINGS_IN_MAIN,
+            TorToolbarAction.OPEN_ABOUT_IN_MAIN -> controller.requestSurface(destination)
+        }
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -257,7 +284,65 @@ private fun TorOmniboxRow(controller: TorWindowController, onShields: () -> Unit
                 enabled = tab.hasPage,
                 modifier = Modifier.size(36.dp),
             ) {
-                Icon(Icons.Filled.Shield, contentDescription = Strings.get("shields_title"))
+                // Emerald spec (1.2.0, parity item 2): outline
+                // at rest, solid when active — the shared
+                // shieldFaceFor bound to the badge's condition,
+                // in the shared ToolbarIconTint, as in the main
+                // window and on the phone.
+                Icon(
+                    if (ChromeLogic.shieldFaceFor(blocked) == ShieldFace.SOLID) {
+                        Icons.Filled.Shield
+                    } else {
+                        Icons.Outlined.Shield
+                    },
+                    contentDescription = Strings.get("shields_title"),
+                    tint = ChromeLogic.ToolbarIconTint,
+                )
+            }
+        }
+        // The Favorites star (1.2.0, parity item 1): beside the
+        // shield, always present, in the shared emerald — it
+        // opens the in-space Favorites surface (favorites are
+        // navigation here, never created here).
+        IconButton(
+            onClick = { onDestination(ChromeLogic.StarDestination) },
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                Icons.Filled.Star,
+                contentDescription = Strings.get("menu_bookmarks"),
+                tint = ChromeLogic.ToolbarIconTint,
+            )
+        }
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = null,
+                    tint = ChromeLogic.ToolbarIconTint,
+                )
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                // Exactly the three shared destinations, in the
+                // shared order (ChromeLogic.OverflowDestinations)
+                // — the Tor menu carries nothing else, as on the
+                // phone.
+                ChromeLogic.OverflowDestinations.forEach { destination ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                Strings.get(
+                                    when (destination) {
+                                        ToolbarDestination.FAVORITES -> "menu_bookmarks"
+                                        ToolbarDestination.SETTINGS -> "menu_settings"
+                                        ToolbarDestination.ABOUT -> "dt_menu_about"
+                                    },
+                                ),
+                            )
+                        },
+                        onClick = { menu = false; onDestination(destination) },
+                    )
+                }
             }
         }
     }
@@ -345,6 +430,106 @@ private fun TorOmniboxPill(
                     )
                 }
                 OmniboxTrailing.NONE -> Unit
+            }
+        }
+    }
+}
+
+// -- favorites surface (in-space, read-only) ---------------------------
+
+/** The Favorites surface INSIDE Tor space (1.2.0, parity items
+ *  1+3) — the same two tabs as the main window's Favorites
+ *  panel (the shared FavoritesTabStrip): YOURS as read-only
+ *  rows (title, address, folder — no add/remove/import
+ *  controls; favorites are managed from normal tabs only) and
+ *  RECOMMENDED carrying the bundled Sentinel links. A tap on
+ *  either hands the URL to the controller's load funnel on the
+ *  selected Tor tab, so it travels through Tor like everything
+ *  else in this space. Mirrors the phone's TorFavoritesList. */
+@Composable
+private fun TorFavoritesSurface(controller: TorWindowController) {
+    var favoritesTab by remember { mutableStateOf(FavoritesTab.YOURS) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { controller.hideFavorites() }) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = Strings.get("back"),
+                )
+            }
+            Text(
+                Strings.get("bookmarks_title"),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+        HorizontalDivider()
+        FavoritesTabStrip(favoritesTab) { favoritesTab = it }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (favoritesTab) {
+                FavoritesTab.RECOMMENDED -> RecommendedLinkRows(
+                    onOpen = { controller.openFavorite(it) },
+                )
+                FavoritesTab.YOURS -> {
+                    val items = controller.favoritesSnapshot()
+                    if (items.isEmpty()) {
+                        Text(
+                            Strings.get("bookmarks_empty"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SentinelMuted,
+                        )
+                    } else {
+                        val groups = items.groupBy { it.folder }
+                            .toSortedMap(
+                                compareBy<String> { it.isNotEmpty() }
+                                    .thenBy { it.lowercase() },
+                            )
+                        groups.forEach { (folder, favs) ->
+                            Text(
+                                (folder.ifBlank {
+                                    Strings.get("dt_favorites_unfiled")
+                                }).uppercase(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = SentinelGreen,
+                            )
+                            favs.forEach { bookmark ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            controller.openFavorite(bookmark.url)
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            bookmark.title.ifBlank { bookmark.url },
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            bookmark.url,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = SentinelMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

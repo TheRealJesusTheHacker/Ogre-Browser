@@ -1,7 +1,7 @@
-# Ogre Browser Desktop 1.1.2
+# Ogre Browser Desktop 1.2.0
 
-The desktop edition of Ogre Browser (Linux `.deb` shipped; Windows
-`.exe` packaging is prepared — see "Windows" below). It is a real
+The desktop edition of Ogre Browser (Linux `.deb` and Windows
+`.exe`, shipped together as a pair — see "Windows" below). It is a real
 browser client of the open web with the Ogre identity and the
 strongest privacy posture its engine genuinely supports. Every
 claim in this file is one the shipped build keeps; where the
@@ -64,8 +64,39 @@ pretend otherwise:
   Tor readiness reducer and failure model, the Tor connection
   parsers, the chrome logic, the string tables (EN/ES), and the
   Emerald Depth theme are compiled from the Android app's own
-  sources. The shared unit suites run here too: 65 of the
-  phone's pins plus 21 desktop pins, 86/86 (the 1.0.2 README line said 7 pins / 72 — stale; the true 1.0.2 count was 65 + 9 = 74).
+  sources — specifically its **1.3.6 sources (commit bab2aae)**:
+  the snapshot this build compiles from is the Android tree at
+  that release, and it advances with each parity release. The
+  shared unit suites run here too: the phone's current pins
+  plus the desktop pins — **192/192 green** at 1.2.0.
+- **The toolbar is the phone's toolbar (1.2.0).** In both
+  windows: the shield with its blocked-count badge, beside it
+  the dedicated Favorites star — a navigation button to
+  Favorites (add/remove favorite lives in the 3-dot menu, as
+  on the phone) — and the 3-dot menu itself. The main window's
+  menu follows the phone's order: New tab / New private tab /
+  New Tor tab / Forward / Add|Remove favorite / Favorites /
+  History / Downloads / Find / Clear browsing data / Settings /
+  About, with desktop's own Reopen closed tab and Zoom entries
+  kept. The Tor window's menu carries exactly the phone's
+  three destinations: Favorites opens inside the Tor window,
+  Settings and About hand back to the main window over the
+  session channel.
+- **The emerald shield (1.2.0).** The shield and the 3-dot
+  button render in the estate emerald (#00E676) in both
+  windows: the shield is an emerald OUTLINE at rest and SOLID
+  emerald once it has blocked anything on the tab — the face
+  bound to the badge's own condition by the shared chrome
+  logic, so face and badge always agree, as on the phone.
+- **The Recommendation tab (1.2.0).** Favorites carries the
+  phone's two tabs — yours, and Recommendations: the same
+  eight bundled Sentinel links in the owner's order (main
+  site, Products, Trust, Command, Academy, the Command demo,
+  the Yelp listing, Sentinel Mail), compiled into the app,
+  never in the favorites store, with no edit or remove
+  affordance. In the Tor window the same two tabs ride an
+  in-space, read-only Favorites surface whose taps load
+  through Tor.
 - **Tab kinds:** Normal, Private (own in-memory engine context,
   wiped on close, writes nothing anywhere), and Tor.
 - **Tor is real and fail-closed — and since 1.0.3 it browses
@@ -154,6 +185,51 @@ against the Tor Project's published sum.
 ./gradlew packageDeb     # build/compose/binaries/main/deb/
 ./gradlew packageExe     # Windows only (see below)
 ```
+
+## 1.2.0 — Chrome parity (Parity Release A)
+
+The first release of the Desktop Parity Program (owner order
+2026-11-18: the desktop edition is to match Android 1.3.6
+feature-for-feature — "even a different engine, still looks
+and functional the same"). Release A closes the audit's
+chrome items 1–3:
+
+- **Slice 0 — the shared sources are current again.** The
+  snapshot the desktop compiles from had predated the entire
+  Android 1.3.x line; it is now the Android tree at 1.3.6
+  (bab2aae), the shared list gains the bundled-links data and
+  the tab-session format, and the shared test pins advance
+  with it (the toolbar/shield/tab pins, the recommendations
+  pins, the session-format pins). Favorites folders converged
+  onto the store's own folder field — the desktop sidecar
+  file is migrated once and retired — and the desktop's twin
+  .onion gate retired in favor of the shared one.
+- **Toolbar, both spaces (item 1).** The star beside the
+  shield is the Favorites navigation star in both windows;
+  add/remove favorite moved into the main window's menu
+  (rebalanced to the phone's order, Forward included); the
+  Tor window gained the star and a 3-dot menu with exactly
+  the three shared destinations — Favorites in-space,
+  Settings/About handed back to the main window over a new
+  sequenced request on the session channel.
+- **Emerald icons (item 2).** Shield + 3-dot in the estate
+  emerald in both windows; the shield's face (outline at
+  rest, solid when active) is the shared logic bound to the
+  blocked-count badge condition.
+- **Recommendation tab (item 3).** The two-tab Favorites
+  surface in both spaces, the eight bundled Sentinel links
+  compiled in and non-editable, opening through Tor in the
+  Tor window.
+
+The Tor window's fail-closed rules are untouched: the new
+menu is never a load path (favorites load through the Tor
+window's own funnel; the surface request names a main-window
+panel and nothing else). New desktop pins render-check both
+windows' chrome sources, so a toolbar missing in one space
+fails the suite — the Android 1.3.7 lesson, applied. Full
+desktop suite at this release: **192/192** (the 122 pins of
+1.1.2, the advanced shared pins from the 1.3.6 snapshot, and
+the new chrome-parity pins).
 
 ## 1.1.2 — Icon unification (desktop icon = phone icon)
 

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import net.sentinelsafeguard.browserapp.data.Bookmark
 import net.sentinelsafeguard.browserapp.data.BookmarksStore
 import net.sentinelsafeguard.browserapp.data.DownloadProgress
 import net.sentinelsafeguard.browserapp.data.DownloadRecord
@@ -32,6 +33,9 @@ import net.sentinelsafeguard.browserapp.tor.OnionGate
 import net.sentinelsafeguard.browserapp.tor.TorCommand
 import net.sentinelsafeguard.browserapp.tor.TorProcessHost
 import net.sentinelsafeguard.browserapp.tor.TorSessionSync
+import net.sentinelsafeguard.browserapp.ui.ChromeLogic
+import net.sentinelsafeguard.browserapp.ui.SubScreen
+import net.sentinelsafeguard.browserapp.ui.ToolbarDestination
 import org.cef.callback.CefAuthCallback
 import java.io.File
 import javax.swing.SwingUtilities
@@ -68,6 +72,12 @@ data class AuthRequest(
 class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Events {
 
     // -- shared stores (the Android app's own classes) ------------------------
+    /** Folder-model convergence (1.2.0, Slice 0): folds any
+     *  pre-1.2.0 favorite-folders.json sidecar into the store's
+     *  own folder field. Declared BEFORE [bookmarks] so the
+     *  migration lands before the store reads its file. */
+    @Suppress("unused")
+    private val folderMigrationDone = FavoriteFolderMigration.migrate(dirs.storesDir)
     val bookmarks = BookmarksStore(JsonFile(File(dirs.storesDir, "bookmarks.json")))
     val history = HistoryStore(JsonFile(File(dirs.storesDir, "history.json")))
     val downloads = DownloadsStore(JsonFile(File(dirs.storesDir, "downloads.json")))
@@ -75,10 +85,6 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
     val siteSettings = SiteSettingsStore(JsonFile(File(dirs.storesDir, "sites.json")))
     val desktopSettings = DesktopSettings(JsonFile(File(dirs.storesDir, "desktop.json")))
 
-    /** Favorites (1.1.0's user-facing name for the shared
-     *  bookmarks store — same store, same file, no migration)
-     *  keep their folder assignments in this desktop sidecar. */
-    val favoriteFolders = FavoriteFolders.fromJsonFile(File(dirs.storesDir, "favorite-folders.json"))
     val defaultBrowser = DefaultBrowserHelper()
 
     val tabStore = TabStore()
@@ -99,6 +105,19 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
      *  close the child has not processed yet — the tab must not
      *  resurrect (see TorSessionSync). */
     private val torTombstones = mutableSetOf<String>()
+
+    /** Set by the window builder so hand-backs from the Tor
+     *  window (its Settings / About menu entries) can bring the
+     *  main window forward when they open a panel here. */
+    var frameProvider: () -> java.awt.Frame? = { null }
+
+    fun raiseWindow() {
+        frameProvider()?.let { frame ->
+            frame.isVisible = true
+            frame.toFront()
+            frame.requestFocus()
+        }
+    }
 
     // -- Compose-visible state -------------------------------------------------
     var panel by mutableStateOf(Panel.NONE)
@@ -428,6 +447,21 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
 
     // -- bookmarks / protection ---------------------------------------------------
 
+    /** Opens a toolbar destination (1.2.0, parity item 1): the
+     *  star beside the shield and the 3-dot menu's surface
+     *  entries route through the SHARED mapping
+     *  (ChromeLogic.subScreenFor — the same one the phone's pins
+     *  hold), translated to this window's Panel state. */
+    fun openToolbarDestination(destination: ToolbarDestination) {
+        panel = when (ChromeLogic.subScreenFor(destination)) {
+            SubScreen.FAVORITES -> Panel.FAVORITES
+            SubScreen.SETTINGS -> Panel.SETTINGS
+            SubScreen.ABOUT -> Panel.ABOUT
+            else -> panel
+        }
+        bump()
+    }
+
     fun isBookmarked(tab: TabState): Boolean = bookmarks.contains(tab.url)
     fun isFavorite(tab: TabState): Boolean = isBookmarked(tab)
 
@@ -435,7 +469,6 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         if (tab.url.isBlank()) return
         if (bookmarks.contains(tab.url)) {
             bookmarks.remove(tab.url)
-            favoriteFolders.remove(tab.url)
         } else {
             bookmarks.add(tab.kind, tab.url, tab.title, System.currentTimeMillis())
         }
@@ -445,34 +478,32 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
     fun toggleFavorite(tab: TabState) = toggleBookmark(tab)
 
     /** Imports favorites from a Netscape HTML, Firefox JSON or
-     *  Chromium Bookmarks file (see FavoritesImportDesktop).
-     *  Returns added/skipped counts as a FavoritesMerge: skipped
-     *  counts entries already in the library plus any the store
-     *  refused; within-file duplicates and non-http(s) entries
-     *  are already filtered by the parser. Folders are preserved
-     *  in the desktop sidecar. */
+     *  Chromium Bookmarks file (see FavoritesImportDesktop for
+     *  the desktop parser — a superset of the shared parser).
+     *  The STORE side is the shared one (1.2.0 convergence):
+     *  parsed entries land through BookmarksStore.importFavorites
+     *  with their folder paths in the store's own folder field,
+     *  deduped against the library and within the file, persisted
+     *  once. Returns the added entries + skipped count the panel
+     *  reports. */
     fun importFavorites(file: File): FavoritesMerge {
         val parsed = FavoritesImportDesktop.parseAuto(file.readText())
-        val merge = FavoritesImportDesktop.merge(bookmarks.all.map { it.url }.toSet(), parsed)
-        val added = mutableListOf<ImportedFavorite>()
-        val folders = mutableMapOf<String, String>()
-        for (fav in merge.added) {
-            val now = if (fav.addedAtMs > 0L) fav.addedAtMs else System.currentTimeMillis()
-            if (bookmarks.add(TabKind.NORMAL, fav.url, fav.title, now)) {
-                added += fav
-                if (fav.folder.isNotBlank()) folders[fav.url] = fav.folder
-            }
-        }
-        favoriteFolders.setAll(folders)
+        val existing = bookmarks.all.map { it.url }.toSet()
+        val result = bookmarks.importFavorites(
+            parsed.map { Bookmark(it.url, it.title, it.addedAtMs, it.folder) },
+        )
+        val added = parsed.filter { it.url !in existing }
+            .distinctBy { it.url }
         bump()
-        return FavoritesMerge(added, merge.skipped + (merge.added.size - added.size))
+        return FavoritesMerge(added, result.skipped)
     }
 
     /** Exports all favorites as a Netscape HTML bookmark file
-     *  (folders preserved); returns the number exported. */
+     *  (folders preserved from the store's folder field);
+     *  returns the number exported. */
     fun exportFavorites(file: File): Int {
         val favorites = bookmarks.all.map {
-            ImportedFavorite(it.url, it.title, it.addedAtMs, favoriteFolders.folderFor(it.url))
+            ImportedFavorite(it.url, it.title, it.addedAtMs, it.folder)
         }
         file.writeText(FavoritesImportDesktop.toNetscapeHtml(favorites))
         return favorites.size
@@ -621,6 +652,23 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         // surface. Nothing was loaded — the child either never
         // started or tore its session down.
         onEdt { bump() }
+    }
+
+    /** The Tor window's Settings / About hand-back (1.2.0,
+     *  parity item 1): the child named a toolbar destination
+     *  whose behavior is OPEN_*_IN_MAIN (ChromeLogic.torActionFor).
+     *  The name is resolved through the shared destination ->
+     *  sub-screen -> panel path, never trusted raw — an unknown
+     *  name opens nothing — and this window comes forward, since
+     *  the user is standing in the Tor window when they ask. */
+    override fun onTorSurfaceRequest(destination: String) {
+        val target = runCatching { ToolbarDestination.valueOf(destination) }
+            .getOrNull() ?: return
+        if (target == ToolbarDestination.FAVORITES) return
+        onEdt {
+            openToolbarDestination(target)
+            raiseWindow()
+        }
     }
 
     override fun onTorLiveTabs(tabs: List<TabState>, selectedId: String?) {

@@ -127,6 +127,26 @@ class BrowserLogicTest {
         assertTrue(SessionContexts.wipeOnClose(TabKind.TOR))
     }
 
+    @Test
+    fun hostWipesContextOnCloseOnlyForPerTabContexts() {
+        // 1.3.1 (audit F-05): SessionHost.closeTab consults
+        // wipeContextOnClose, NOT wipeOnClose. PRIVATE contexts
+        // are per-tab (unique contextId per tab — pinned above),
+        // so the host wipe destroys only the closing tab's data.
+        // TOR's context is the SHARED TOR_CONTEXT for every Tor
+        // tab: a host wipe on one close would log every
+        // surviving Tor tab out mid-browsing. The Tor context is
+        // wiped by TorActivity's explicit last-Tor-tab wipe
+        // only. NORMAL's shared context is never wiped on close.
+        assertFalse(SessionContexts.wipeContextOnClose(TabKind.NORMAL))
+        assertTrue(SessionContexts.wipeContextOnClose(TabKind.PRIVATE))
+        assertFalse(SessionContexts.wipeContextOnClose(TabKind.TOR))
+        // The kind-level statement is unchanged: Tor site data
+        // still dies with its tabs — at the LAST one, via the
+        // owner's explicit wipe.
+        assertTrue(SessionContexts.wipeOnClose(TabKind.TOR))
+    }
+
     // -- privacy rules ------------------------------------------------
 
     @Test

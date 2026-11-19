@@ -20,7 +20,25 @@ import java.io.File
 // kinds by construction (pinned in PrivacyRulesTest/StoresTest).
 // ---------------------------------------------------------------------------
 
-data class Bookmark(val url: String, val title: String, val addedAtMs: Long)
+/** A saved favorite. The type keeps its historical name (the
+ *  on-disk file is bookmarks.json and stays so); the user sees
+ *  only "Favorites". [folder] (1.3.0) is the imported folder
+ *  path ("Work/Inner"), "" for a favorite saved in this app or
+ *  at an export's top level. It is written to JSON ONLY when
+ *  non-blank, so files written by older versions and files
+ *  written for folder-less favorites stay byte-comparable, and
+ *  old files (no folder key) load with folder "". */
+data class Bookmark(
+    val url: String,
+    val title: String,
+    val addedAtMs: Long,
+    val folder: String = "",
+)
+
+/** The outcome of [BookmarksStore.importFavorites]: how many
+ *  entries were newly added and how many were skipped (already
+ *  saved, duplicated inside the import, or unusable). */
+data class ImportFavoritesResult(val added: Int, val skipped: Int)
 data class HistoryEntry(val url: String, val title: String, val visitedAtMs: Long)
 enum class DownloadState { ACTIVE, DONE, FAILED }
 
@@ -38,7 +56,19 @@ data class DownloadRecord(
 /** A tiny atomic JSON file store. Not a database on purpose: the
  *  lists are small, and a file the owner could read beats machinery
  *  nobody can audit. */
-class JsonFile(private val file: File) {
+class JsonFile(
+    private val file: File,
+    /** Per-writer temp-file tag (1.3.1, audit F-06): when set,
+     *  the temp file is "<name>.<tag>.tmp" instead of the shared
+     *  "<name>.tmp", so two writers of the same file — above all
+     *  the two PROCESSES writing tor-session.json — never share
+     *  one temp path (one writer's writeText truncating the
+     *  other's temp file mid-rename is how a lost race turned
+     *  into a thrown check() or a silently dropped update).
+     *  Null (the default, every other store) keeps the
+     *  historical shared name and semantics unchanged. */
+    private val tempTag: String? = null,
+) {
     fun read(): JSONObject {
         if (!file.exists()) return JSONObject()
         return runCatching { JSONObject(file.readText()) }.getOrElse { JSONObject() }
@@ -46,7 +76,10 @@ class JsonFile(private val file: File) {
 
     fun write(json: JSONObject) {
         file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
+        val tmp = File(
+            file.parentFile,
+            if (tempTag.isNullOrBlank()) file.name + ".tmp" else "${file.name}.$tempTag.tmp",
+        )
         tmp.writeText(json.toString())
         check(tmp.renameTo(file)) { "atomic rename failed for ${file.name}" }
     }
@@ -63,6 +96,9 @@ class BookmarksStore(private val store: JsonFile) {
                 url = o.optString("url"),
                 title = o.optString("title"),
                 addedAtMs = o.optLong("addedAtMs"),
+                // Absent in every pre-1.3.0 file: optString
+                // yields "" — exactly the folder-less value.
+                folder = o.optString("folder"),
             )
         }
     }
@@ -72,12 +108,49 @@ class BookmarksStore(private val store: JsonFile) {
 
     /** Returns false (and writes nothing) for any tab kind that may
      *  not be bookmarked — the store-side privacy gate. */
-    fun add(kind: TabKind, url: String, title: String, nowMs: Long): Boolean {
+    fun add(
+        kind: TabKind,
+        url: String,
+        title: String,
+        nowMs: Long,
+        folder: String = "",
+    ): Boolean {
         if (!PrivacyRules.canBookmark(kind)) return false
         if (url.isBlank() || contains(url)) return false
-        items.add(0, Bookmark(url, title.ifBlank { url }, nowMs))
+        items.add(0, Bookmark(url, title.ifBlank { url }, nowMs, folder.trim()))
         persist()
         return true
+    }
+
+    /** Imports already-parsed favorites (1.3.0): adds only URLs
+     *  this store does not already hold, in the order given,
+     *  and persists ONCE at the end (never once per entry).
+     *  Entries whose URL is blank, or repeats an earlier entry
+     *  in the same import, count as skipped. This is NOT the
+     *  per-tab privacy gate — importing a file the owner picked
+     *  is a deliberate act, like a download; the gate in [add]
+     *  (only NORMAL tabs can favorite a page) is unchanged and
+     *  still governs pages. Returns the added/skipped counts
+     *  the UI reports verbatim. */
+    fun importFavorites(entries: List<Bookmark>): ImportFavoritesResult {
+        var added = 0
+        var skipped = 0
+        val seen = items.map { it.url }.toMutableSet()
+        for (entry in entries) {
+            if (entry.url.isBlank() || !seen.add(entry.url)) {
+                skipped++
+                continue
+            }
+            items += Bookmark(
+                url = entry.url,
+                title = entry.title.ifBlank { entry.url },
+                addedAtMs = entry.addedAtMs,
+                folder = entry.folder.trim(),
+            )
+            added++
+        }
+        if (added > 0) persist()
+        return ImportFavoritesResult(added = added, skipped = skipped)
     }
 
     fun remove(url: String): Boolean {
@@ -89,7 +162,13 @@ class BookmarksStore(private val store: JsonFile) {
     private fun persist() {
         val arr = JSONArray()
         items.forEach {
-            arr.put(JSONObject().put("url", it.url).put("title", it.title).put("addedAtMs", it.addedAtMs))
+            val o = JSONObject().put("url", it.url).put("title", it.title)
+                .put("addedAtMs", it.addedAtMs)
+            // Folder is written only when non-blank (see the
+            // Bookmark doc): folder-less favorites keep the
+            // exact pre-1.3.0 JSON shape.
+            if (it.folder.isNotBlank()) o.put("folder", it.folder)
+            arr.put(o)
         }
         store.write(JSONObject().put("bookmarks", arr))
     }
@@ -277,6 +356,17 @@ class SettingsStore(private val store: JsonFile) {
         get() = store.read().optBoolean("backgroundPlayback", true)
         set(value) {
             store.write(store.read().put("backgroundPlayback", value))
+        }
+
+    /** Default-browser Home banner dismissal (1.3.0): once the
+     *  owner dismisses the banner it stays dismissed (the
+     *  Settings section still shows the live status and the
+     *  set-default action). Becoming the default also hides the
+     *  banner — that half is computed live, not stored. */
+    var defaultBrowserPromptDismissed: Boolean
+        get() = store.read().optBoolean("defaultBrowserPromptDismissed", false)
+        set(value) {
+            store.write(store.read().put("defaultBrowserPromptDismissed", value))
         }
 }
 

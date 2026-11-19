@@ -9,7 +9,7 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Ogre Browser Desktop 1.1.2 — Compose Multiplatform port of the Ogre
+// Ogre Browser Desktop 1.2.0 — Compose Multiplatform port of the Ogre
 // Browser Android app.
 //
 // THE ENGINE FACT (see README.md for the full evaluation): GeckoView
@@ -25,7 +25,7 @@ plugins {
 // ---------------------------------------------------------------------------
 
 group = "net.sentinelsafeguard.browserapp"
-version = "1.1.2"
+version = "1.2.0"
 
 val jcefVersion = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
 
@@ -39,6 +39,18 @@ val sharedMain = listOf(
     // (desktop/FavoritesImportDesktop.kt) carries the feature;
     // the entry must land with / before that file ships.
     "data/FavoritesImport.kt",
+    // Parity Release A (Desktop 1.2.0), Slice 0: the snapshot
+    // advanced to Android 1.3.6 (bab2aae). Recommendations is the
+    // bundled Sentinel link set behind the Favorites screen's
+    // Recommendation tab (items 1+3); SessionPersistence is the
+    // pure tab-session format whose wiring ships in Release B.
+    // data/SessionFile.kt is synced into the snapshot tree for
+    // currency but deliberately NOT compiled here: it is bound
+    // to android.content.Context, so the desktop carries its own
+    // File-based twin (desktop data/SessionFile.kt) — the same
+    // split the audit's item 5 prescribes.
+    "data/Recommendations.kt",
+    "data/SessionPersistence.kt",
     "data/SiteSettings.kt",
     "tor/TorLogic.kt",
     "tor/TorFailure.kt",
@@ -56,6 +68,15 @@ val sharedTests = listOf(
     // Companion to data/FavoritesImport.kt above (Android crew,
     // 1.1.0) — same landing note applies.
     "FavoritesImportTest.kt",
+    // Parity Release A (Desktop 1.2.0), Slice 0: the 1.3.x pins
+    // that ride the newly synced shared files — the toolbar /
+    // shield-face / favorites-tab pins (ToolbarLogicTest), the
+    // bundled-links pins (RecommendationsTest) and the session
+    // format pins (SessionPersistenceTest, whose File-based IO
+    // runs against the desktop SessionFile/TorSyncFile twins).
+    "ToolbarLogicTest.kt",
+    "RecommendationsTest.kt",
+    "SessionPersistenceTest.kt",
     "SiteSettingsTest.kt",
     "TorConnectionsTest.kt",
     "TorLogicTest.kt",
@@ -315,6 +336,14 @@ kotlin {
 tasks.withType<Test>().configureEach {
     useJUnit()
     testLogging { events("passed", "failed", "skipped") }
+    // The shared pins locate the Android res tree as
+    // "app/src/main/res" (SessionPersistenceTest's copy pin,
+    // StringsParityTest's shape): run the suite from the repo
+    // root so those candidates resolve against the synced
+    // snapshot. The desktop pins already carry repo-root
+    // candidates of their own (TorFixes111Test), and nothing in
+    // the suite depends on the project dir as working dir.
+    workingDir = layout.projectDirectory.dir("..").asFile
 }
 
 compose.desktop {
@@ -326,7 +355,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
-            packageVersion = "1.1.2"
+            packageVersion = "1.2.0"
             description = "Ogre Browser — privacy-first desktop browser from Sentinel Safeguard LLC"
             vendor = "Sentinel Safeguard LLC"
             // The package icon is the PHONE launcher icon (green

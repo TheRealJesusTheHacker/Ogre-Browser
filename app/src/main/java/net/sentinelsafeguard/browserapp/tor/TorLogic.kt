@@ -1,7 +1,9 @@
 package net.sentinelsafeguard.browserapp.tor
 
+import net.sentinelsafeguard.browserapp.tabs.SchemeClass
 import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tabs.TabState
+import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 
 // ---------------------------------------------------------------------------
 // Tor transport state — pure logic, no Android, no engine. The
@@ -17,11 +19,14 @@ import net.sentinelsafeguard.browserapp.tabs.TabState
 // Either one alone is not enough: a broadcast without a live
 // SOCKS5 listener is a claim, and a socket that merely accepts
 // TCP connections without speaking SOCKS5 is a port, not Tor.
-// (Wording corrected in Desktop 1.1.1 / audit D-06: this file
-// called the probe a "TCP connect probe" long after the shipped
-// probe became a real SOCKS5 handshake — the desktop F3 fix,
-// the same fix Android took in 1.3.1/F-01. Comment and failure
-// text only; the reducer's behavior is unchanged.)
+// (1.3.1, audit F-01: the probe was a bare TCP connect in both
+// processes until this release — the defect class the desktop
+// build fixed in its F3.)
+//
+// STOP IS A LATCH (1.3.1, audit F-03): while the state is OFF,
+// Broadcast events move nothing — a STATUS broadcast already in
+// flight when the owner tapped Stop must not resurrect Tor.
+// Only StartRequested leaves OFF.
 //
 // FAIL-CLOSED: any transition OUT of READY closes every Tor tab
 // session. There is no state in which a Tor tab loads unproxied.
@@ -69,22 +74,32 @@ object TorReadiness {
                 else TorTransportState(status = TorStatus.STARTING, failure = null)
 
             is TorEvent.Broadcast -> {
-                val withBroadcast = state.copy(broadcastStatus = event.status)
-                when (event.status) {
-                    STATUS_ON -> withBroadcast.copy(
-                        status = if (withBroadcast.probeOk) TorStatus.READY else TorStatus.STARTING,
-                        error = null,
-                        failure = null,
-                    )
-                    STATUS_STARTING -> withBroadcast.copy(
-                        status = if (state.status == TorStatus.READY) TorStatus.STARTING else state.status.let {
-                            if (it == TorStatus.OFF) TorStatus.STARTING else it
-                        },
-                        probeOk = if (state.status == TorStatus.READY) false else state.probeOk,
-                    )
-                    STATUS_STOPPING -> withBroadcast.copy(status = TorStatus.STOPPING, probeOk = false)
-                    STATUS_OFF -> TorTransportState(status = TorStatus.OFF)
-                    else -> withBroadcast
+                // Stop latch (F-03): OFF ignores broadcasts
+                // entirely — including a late ON/STARTING from a
+                // daemon still shutting down. Only StartRequested
+                // (handled above) leaves OFF.
+                if (state.status == TorStatus.OFF) {
+                    state
+                } else {
+                    val withBroadcast = state.copy(broadcastStatus = event.status)
+                    when (event.status) {
+                        STATUS_ON -> withBroadcast.copy(
+                            status = if (withBroadcast.probeOk) TorStatus.READY else TorStatus.STARTING,
+                            error = null,
+                            failure = null,
+                        )
+                        STATUS_STARTING -> withBroadcast.copy(
+                            status = if (state.status == TorStatus.READY) {
+                                TorStatus.STARTING
+                            } else {
+                                state.status
+                            },
+                            probeOk = if (state.status == TorStatus.READY) false else state.probeOk,
+                        )
+                        STATUS_STOPPING -> withBroadcast.copy(status = TorStatus.STOPPING, probeOk = false)
+                        STATUS_OFF -> TorTransportState(status = TorStatus.OFF)
+                        else -> withBroadcast
+                    }
                 }
             }
 
@@ -142,4 +157,62 @@ object TorReadiness {
     /** Which tab ids must close when the transport is not ready. */
     fun torTabIdsToClose(tabs: List<TabState>): List<String> =
         tabs.filter { it.kind == TabKind.TOR }.map { it.id }
+}
+
+// ---------------------------------------------------------------------------
+// The .onion gate outside Tor space (1.3.1, audit F-04).
+//
+// An .onion address loaded in a NORMAL or PRIVATE tab would be
+// handed to the unproxied main-process runtime: it cannot work
+// (no Tor transport there), and before it fails the engine
+// resolves the .onion name through ordinary clearnet DNS —
+// disclosing the hidden-service address the user meant to keep
+// private to the device's resolver/network. In a PRIVATE tab
+// that breaks the tab's entire promise. So the load funnel
+// (BrowserViewModel.load, the single funnel every navigation
+// path flows through) asks HERE first:
+//
+//   - TOR tab: ALLOW — onion loads are Tor space's normal case.
+//   - any other kind + onion URL: ROUTE_TO_TOR — never load;
+//     the ViewModel hands the URL to the Tor flow instead (the
+//     UI's requestNewTorTab mechanism: a Tor tab record is made
+//     for the URL and Tor space opens for it).
+//   - any other kind + non-onion URL: ALLOW.
+//
+// UrlLogic.isOnion existed since Phase 1 and was pinned, but had
+// no production caller until this gate.
+// ---------------------------------------------------------------------------
+
+object OnionGate {
+    enum class Decision { ALLOW, ROUTE_TO_TOR }
+
+    fun decide(kind: TabKind, url: String): Decision =
+        if (kind != TabKind.TOR && UrlLogic.isOnion(url)) {
+            Decision.ROUTE_TO_TOR
+        } else {
+            Decision.ALLOW
+        }
+}
+
+// ---------------------------------------------------------------------------
+// The Tor-space HTTP warning decision (1.3.1, audit F-09).
+//
+// The address bar's "not encrypted end to end" line is TRUE for a
+// clearnet http:// page reached through Tor (the exit-to-site leg
+// is plaintext) and FALSE for an http://*.onion page: the onion
+// protocol itself encrypts the connection end to end, and HTTPS
+// is neither expected nor needed there. Warning verbatim on every
+// onion site would train the owner to ignore the one warning that
+// matters. Pure decision, pinned in TorLogicTest; TorAddressBar
+// renders it.
+// ---------------------------------------------------------------------------
+
+object TorHttpWarning {
+    enum class Warning { NONE, CLEARNET_HTTP_UNENCRYPTED, ONION_TRANSPORT_ENCRYPTED }
+
+    fun forUrl(url: String): Warning = when {
+        UrlLogic.classify(url) != SchemeClass.INSECURE -> Warning.NONE
+        UrlLogic.isOnion(url) -> Warning.ONION_TRANSPORT_ENCRYPTED
+        else -> Warning.CLEARNET_HTTP_UNENCRYPTED
+    }
 }

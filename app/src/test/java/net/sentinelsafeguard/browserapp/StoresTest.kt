@@ -1,6 +1,8 @@
 package net.sentinelsafeguard.browserapp
 
+import net.sentinelsafeguard.browserapp.data.Bookmark
 import net.sentinelsafeguard.browserapp.data.BookmarksStore
+import net.sentinelsafeguard.browserapp.data.SettingsStore
 import net.sentinelsafeguard.browserapp.data.DownloadProgress
 import net.sentinelsafeguard.browserapp.data.DownloadRecord
 import net.sentinelsafeguard.browserapp.data.DownloadState
@@ -70,6 +72,88 @@ class StoresTest {
         assertTrue(b.contains("https://x.example"))
         assertTrue(b.remove("https://x.example"))
         assertFalse(b.contains("https://x.example"))
+    }
+
+    @Test
+    fun importFavoritesAddsOnlyNewUrlsAndPersistsFolders() {
+        // 1.3.0: import merges by URL — already-saved entries,
+        // duplicates inside the import itself, and blank URLs
+        // are skipped; the rest are appended in import order
+        // and persisted (a re-read proves the single write).
+        val file = File(tmp.root, "b.json")
+        val b = BookmarksStore(JsonFile(file))
+        assertTrue(b.add(TabKind.NORMAL, "https://have.example", "Have", 1L))
+        val result = b.importFavorites(
+            listOf(
+                Bookmark("https://have.example", "Have again", 2L),
+                Bookmark("https://new1.example", "New 1", 3L, folder = "Work/Inner"),
+                Bookmark("https://new2.example", "", 4L),
+                Bookmark("https://new1.example", "Dup in import", 5L),
+                Bookmark("", "blank", 6L),
+            ),
+        )
+        assertEquals(2, result.added)
+        assertEquals(3, result.skipped)
+
+        val reread = BookmarksStore(JsonFile(file))
+        assertEquals(
+            listOf("https://have.example", "https://new1.example", "https://new2.example"),
+            reread.all.map { it.url },
+        )
+        assertEquals(
+            "Work/Inner",
+            reread.all.first { it.url == "https://new1.example" }.folder,
+        )
+        // A blank imported title falls back to the URL.
+        assertEquals(
+            "https://new2.example",
+            reread.all.first { it.url == "https://new2.example" }.title,
+        )
+        // The folder key is written ONLY for the one foldered
+        // favorite — folder-less entries keep the old JSON shape.
+        assertEquals(1, Regex("\"folder\"").findAll(file.readText()).count())
+    }
+
+    @Test
+    fun oldBookmarksFileWithoutFolderKeyLoadsFine() {
+        // Every pre-1.3.0 bookmarks.json: no folder key anywhere.
+        val file = File(tmp.root, "old.json")
+        file.writeText(
+            "{\"bookmarks\":[{\"url\":\"https://old.example\"," +
+                "\"title\":\"Old\",\"addedAtMs\":7}]}",
+        )
+        val b = BookmarksStore(JsonFile(file))
+        assertEquals("", b.all.single().folder)
+        // And a folder saved by the new code round-trips.
+        assertTrue(b.add(TabKind.NORMAL, "https://x.example", "x", 8L, folder = "Later"))
+        assertEquals(
+            "Later",
+            BookmarksStore(JsonFile(file)).all
+                .first { it.url == "https://x.example" }.folder,
+        )
+    }
+
+    @Test
+    fun importFavoritesWithNothingNewWritesNothing() {
+        val file = File(tmp.root, "b.json")
+        val b = BookmarksStore(JsonFile(file))
+        b.add(TabKind.NORMAL, "https://have.example", "Have", 1L)
+        val before = file.readText()
+        val result = b.importFavorites(
+            listOf(Bookmark("https://have.example", "Have", 1L)),
+        )
+        assertEquals(0, result.added)
+        assertEquals(1, result.skipped)
+        assertEquals(before, file.readText())
+    }
+
+    @Test
+    fun defaultBrowserPromptDismissalPersists() {
+        val file = File(tmp.root, "s.json")
+        val s = SettingsStore(JsonFile(file))
+        assertFalse(s.defaultBrowserPromptDismissed)
+        s.defaultBrowserPromptDismissed = true
+        assertTrue(SettingsStore(JsonFile(file)).defaultBrowserPromptDismissed)
     }
 
     @Test

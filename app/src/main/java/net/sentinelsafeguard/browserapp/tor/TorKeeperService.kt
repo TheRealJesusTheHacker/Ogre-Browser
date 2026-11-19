@@ -64,10 +64,23 @@ class TorKeeperService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         promoteToForeground()
-        runCatching {
+        // F-08 (1.3.1): a FAILED TorService start is not
+        // swallowed. If startService throws, no STATUS/ERROR
+        // broadcast may ever arrive, so the receiver above would
+        // never stop this keeper — it would stay foreground
+        // forever under a "Tor is on" notification for a Tor
+        // that never started. Stop instead, and do not ask to
+        // be restarted for a start that never started. (The
+        // contrast is deliberate: TorManager.start captures its
+        // keeper-start failure the same way since 1.1.1.)
+        val started = runCatching {
             startService(
                 Intent(this, TorService::class.java).setAction(TorService.ACTION_START),
             )
+        }
+        if (started.isFailure) {
+            stopSelf()
+            return START_NOT_STICKY
         }
         return START_STICKY
     }

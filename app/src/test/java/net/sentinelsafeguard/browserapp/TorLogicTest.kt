@@ -5,9 +5,11 @@ import net.sentinelsafeguard.browserapp.tabs.TabState
 import net.sentinelsafeguard.browserapp.tabs.TabStore
 import net.sentinelsafeguard.browserapp.tabs.TorProxy
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
+import net.sentinelsafeguard.browserapp.tor.OnionGate
 import net.sentinelsafeguard.browserapp.tor.TorEvent
 import net.sentinelsafeguard.browserapp.tor.TorFailureDetail
 import net.sentinelsafeguard.browserapp.tor.TorFailureStage
+import net.sentinelsafeguard.browserapp.tor.TorHttpWarning
 import net.sentinelsafeguard.browserapp.tor.TorReadiness
 import net.sentinelsafeguard.browserapp.tor.TorStatus
 import net.sentinelsafeguard.browserapp.tor.TorTabSync
@@ -83,6 +85,52 @@ class TorLogicTest {
         assertTrue(TorReadiness.leftReady(s, stopping))
     }
 
+    // -- stop latch (1.3.1, audit F-03) -----------------------------
+
+    @Test
+    fun broadcastAfterStopIsIgnored() {
+        // TorService shutdown is asynchronous: a STATUS broadcast
+        // already in flight when the owner taps Stop can land
+        // AFTER the state reached OFF. It must not resurrect
+        // Tor — ON from OFF used to yield STARTING (and a later
+        // probe could even restore READY), and STARTING from
+        // OFF moved the state with no watchdog armed.
+        var s = TorTransportState()
+        s = TorReadiness.reduce(s, TorEvent.StartRequested)
+        assertEquals(TorStatus.STARTING, s.status)
+        s = TorReadiness.reduce(s, TorEvent.StopRequested)
+        s = TorReadiness.reduce(s, TorEvent.Stopped)
+        assertEquals(TorStatus.OFF, s.status)
+        val stopped = s
+        assertEquals(stopped, TorReadiness.reduce(s, TorEvent.Broadcast("ON")))
+        assertEquals(stopped, TorReadiness.reduce(s, TorEvent.Broadcast("STARTING")))
+        assertEquals(stopped, TorReadiness.reduce(s, TorEvent.Broadcast("STOPPING")))
+        assertEquals(stopped, TorReadiness.reduce(s, TorEvent.Broadcast("OFF")))
+        // A never-started state is OFF too: broadcasts alone
+        // never start Tor.
+        val fresh = TorTransportState()
+        assertEquals(fresh, TorReadiness.reduce(fresh, TorEvent.Broadcast("ON")))
+        assertEquals(fresh, TorReadiness.reduce(fresh, TorEvent.Broadcast("STARTING")))
+    }
+
+    @Test
+    fun startAfterStopWorks() {
+        // The latch is on broadcasts, not on the owner: an
+        // explicit StartRequested after a stop runs the normal
+        // readiness conjunction again.
+        var s = TorTransportState()
+        s = TorReadiness.reduce(s, TorEvent.StartRequested)
+        s = TorReadiness.reduce(s, TorEvent.StopRequested)
+        s = TorReadiness.reduce(s, TorEvent.Stopped)
+        s = TorReadiness.reduce(s, TorEvent.StartRequested)
+        assertEquals(TorStatus.STARTING, s.status)
+        s = TorReadiness.reduce(s, TorEvent.Broadcast("ON"))
+        assertEquals(TorStatus.STARTING, s.status)
+        assertFalse(s.isReady)
+        s = TorReadiness.reduce(s, TorEvent.ProbeResult(true, 9050))
+        assertTrue(s.isReady)
+    }
+
     @Test
     fun invalidProbePortIsIgnored() {
         var s = TorTransportState()
@@ -143,6 +191,109 @@ class TorLogicTest {
         assertFalse(UrlLogic.isOnion("https://example.com/onion"))
         assertFalse(UrlLogic.isOnion("https://onion.example.com/"))
         assertFalse(UrlLogic.isOnion(""))
+    }
+
+    // -- onion gate outside Tor space (1.3.1, audit F-04) ---------
+
+    @Test
+    fun onionGateRoutesNonTorTabsToTheTorFlow() {
+        // The load funnel's decision (BrowserViewModel.load asks
+        // OnionGate before any session exists): an onion address
+        // in a NORMAL or PRIVATE tab is ROUTE_TO_TOR — never
+        // loaded, so the onion name never reaches clearnet DNS.
+        assertEquals(
+            OnionGate.Decision.ROUTE_TO_TOR,
+            OnionGate.decide(TabKind.NORMAL, "http://abcxyz.onion/"),
+        )
+        assertEquals(
+            OnionGate.Decision.ROUTE_TO_TOR,
+            OnionGate.decide(TabKind.PRIVATE, "https://sub.abc.onion/x"),
+        )
+        // In Tor space an onion load is the normal case.
+        assertEquals(
+            OnionGate.Decision.ALLOW,
+            OnionGate.decide(TabKind.TOR, "http://abcxyz.onion/"),
+        )
+        // Non-onion loads are untouched in every kind — an
+        // "onion" mention in a path is not an onion host.
+        assertEquals(
+            OnionGate.Decision.ALLOW,
+            OnionGate.decide(TabKind.NORMAL, "https://example.com/"),
+        )
+        assertEquals(
+            OnionGate.Decision.ALLOW,
+            OnionGate.decide(TabKind.PRIVATE, "https://example.com/onion"),
+        )
+        assertEquals(
+            OnionGate.Decision.ALLOW,
+            OnionGate.decide(TabKind.NORMAL, ""),
+        )
+    }
+
+    @Test
+    fun loadFunnelConsultsTheOnionGate() {
+        // Source pin: the gate lives in the single navigation
+        // funnel, before session creation — not in one call
+        // site that another path could bypass.
+        val path = listOf(
+            java.io.File("src/main/java/net/sentinelsafeguard/browserapp/ui/BrowserViewModel.kt"),
+            java.io.File("app/src/main/java/net/sentinelsafeguard/browserapp/ui/BrowserViewModel.kt"),
+        ).firstOrNull { it.isFile }
+        assertTrue("BrowserViewModel.kt not found", path != null)
+        val src = path!!.readText()
+        val loadFn = src.substring(src.indexOf("private fun load("))
+            .substringBefore("private fun resolveSiteSettings")
+        assertTrue(loadFn.contains("OnionGate.decide(tab.kind, url)"))
+        assertTrue(
+            "the onion gate must run before any session is created",
+            loadFn.indexOf("OnionGate.decide") < loadFn.indexOf("host.sessionFor"),
+        )
+    }
+
+    // -- Tor HTTP warning (1.3.1, audit F-09) -----------------------
+
+    @Test
+    fun torHttpWarningIsOnionAware() {
+        // Clearnet http:// through Tor: the exit-to-site leg is
+        // plaintext — the warning stands, verbatim.
+        assertEquals(
+            TorHttpWarning.Warning.CLEARNET_HTTP_UNENCRYPTED,
+            TorHttpWarning.forUrl("http://example.com/"),
+        )
+        // http://*.onion: the onion protocol encrypts end to
+        // end itself — the "not encrypted end to end" claim
+        // must NOT fire; the onion note replaces it.
+        assertEquals(
+            TorHttpWarning.Warning.ONION_TRANSPORT_ENCRYPTED,
+            TorHttpWarning.forUrl("http://abcxyz.onion/"),
+        )
+        assertEquals(
+            TorHttpWarning.Warning.ONION_TRANSPORT_ENCRYPTED,
+            TorHttpWarning.forUrl("http://sub.abc.onion/page"),
+        )
+        // Anything not INSECURE gets no line at all.
+        assertEquals(TorHttpWarning.Warning.NONE, TorHttpWarning.forUrl("https://example.com/"))
+        assertEquals(TorHttpWarning.Warning.NONE, TorHttpWarning.forUrl("https://abcxyz.onion/"))
+        assertEquals(TorHttpWarning.Warning.NONE, TorHttpWarning.forUrl("http://localhost:8080/"))
+        assertEquals(TorHttpWarning.Warning.NONE, TorHttpWarning.forUrl(""))
+    }
+
+    // -- shared Tor context wipe ownership (1.3.1, audit F-05) -----
+
+    @Test
+    fun sessionHostWipesContextsByThePerTabRule() {
+        // Source pin: SessionHost.closeTab consults
+        // wipeContextOnClose (per-tab contexts only), never the
+        // kind-level wipeOnClose — the latter wiped the SHARED
+        // Tor context on every Tor tab close.
+        val path = listOf(
+            java.io.File("src/main/java/net/sentinelsafeguard/browserapp/engine/SessionHost.kt"),
+            java.io.File("app/src/main/java/net/sentinelsafeguard/browserapp/engine/SessionHost.kt"),
+        ).firstOrNull { it.isFile }
+        assertTrue("SessionHost.kt not found", path != null)
+        val src = path!!.readText()
+        assertTrue(src.contains("SessionContexts.wipeContextOnClose(kind)"))
+        assertFalse(src.contains("SessionContexts.wipeOnClose("))
     }
 
     // -- TorTabSync -----------------------------------------------------
@@ -294,6 +445,10 @@ class TorLogicTest {
         s = TorReadiness.reduce(s, TorEvent.ProbeResult(false, 9050))
         assertEquals(TorStatus.FAILED, s.status)
         assertEquals(TorFailureStage.SOCKS_PROBE, s.failure!!.stage)
+        // F-01 (1.3.1): the detail names the SOCKS5 HANDSHAKE
+        // probe — the pre-fix wording codified a bare "TCP
+        // probe", which is no longer what runs.
+        assertTrue(s.failure!!.error.contains("SOCKS5 handshake probe"))
     }
 
     @Test

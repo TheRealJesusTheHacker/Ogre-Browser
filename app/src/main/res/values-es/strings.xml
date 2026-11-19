@@ -22,16 +22,17 @@
     <!-- Menu -->
     <string name="menu_new_tab">Nueva pestaña</string>
     <string name="menu_new_private_tab">Nueva pestaña privada</string>
-    <string name="menu_bookmarks">Marcadores</string>
+    <string name="menu_bookmarks">Favoritos</string>
     <string name="menu_history">Historial</string>
     <string name="menu_downloads">Descargas</string>
     <string name="menu_find">Buscar en la página</string>
     <string name="menu_share">Compartir página</string>
     <string name="menu_open_in">Abrir en otra aplicación</string>
-    <string name="menu_add_bookmark">Marcar esta página</string>
-    <string name="menu_remove_bookmark">Quitar marcador</string>
+    <string name="menu_add_bookmark">Añadir a Favoritos</string>
+    <string name="menu_remove_bookmark">Quitar favorito</string>
     <string name="menu_clear_data">Borrar datos de navegación</string>
     <string name="menu_settings">Ajustes</string>
+    <string name="menu_about">Acerca de</string>
     <string name="menu_desktop_site">Sitio de escritorio</string>
 
     <!-- Tab tray -->
@@ -60,14 +61,14 @@
     <string name="shields_ublock_unknown">Estado aún desconocido</string>
     <string name="shields_https_label">Conexión</string>
 
-    <!-- Bookmarks / history -->
-    <string name="bookmarks_title">Marcadores</string>
-    <string name="bookmarks_empty">Aún no hay marcadores. Abre una página y elige «Marcar esta página».</string>
+    <!-- Favorites / history (keys keep their historical names) -->
+    <string name="bookmarks_title">Favoritos</string>
+    <string name="bookmarks_empty">Aún no hay favoritos. Abre una página y elige «Añadir a Favoritos», o importa favoritos desde otro navegador abajo.</string>
     <string name="history_title">Historial</string>
     <string name="history_empty">Aún no hay historial. Las páginas que visitas en pestañas normales aparecen aquí; las privadas nunca escriben historial.</string>
     <string name="remove">Quitar</string>
     <string name="clear_history">Borrar historial</string>
-    <string name="clear_history_confirm">¿Borrar todo el historial de navegación? Los marcadores se conservan.</string>
+    <string name="clear_history_confirm">¿Borrar todo el historial de navegación? Los favoritos se conservan.</string>
     <string name="clear">Borrar</string>
     <string name="cancel">Cancelar</string>
     <string name="close">Cerrar</string>
@@ -93,7 +94,7 @@
 
     <!-- Clear data -->
     <string name="clear_data_title">Borrar datos de navegación</string>
-    <string name="clear_data_body">Borra las cookies, los datos de sitios, las cachés y las sesiones de autenticación del motor, además de la lista de historial de esta aplicación. Las pestañas privadas y Tor se cierran, los registros de pestañas Tor se eliminan y los datos de sitios Tor se borran: de inmediato si el espacio Tor está abierto, o la próxima vez que Tor se inicie, antes de que se cargue nada. Los marcadores, los archivos descargados y la lista de descargas se conservan.</string>
+    <string name="clear_data_body">Borra las cookies, los datos de sitios, las cachés y las sesiones de autenticación del motor, además de la lista de historial de esta aplicación. Las pestañas privadas y Tor se cierran, los registros de pestañas Tor se eliminan y los datos de sitios Tor se borran: de inmediato si el espacio Tor está abierto, o la próxima vez que Tor se inicie, antes de que se cargue nada. Los favoritos, los archivos descargados y la lista de descargas se conservan.</string>
     <string name="clear_data_done">Datos de navegación borrados</string>
     <string name="clear_data_failed">El motor no confirmó el borrado. Es posible que queden datos.</string>
 
@@ -121,7 +122,7 @@
     <!-- Errors / misc -->
     <string name="error_page_title">Esta página no pudo cargarse</string>
     <string name="error_page_body">El motor informó: %1$s</string>
-    <string name="private_tab_note">Pestaña privada: nada de esta pestaña se conserva: sin historial, sin marcadores, y sus cookies y datos de sitio viven aparte y se borran al cerrarla. Una excepción: un archivo que descargues desde esta pestaña se guarda en Descargas y aparece allí, como cualquier descarga.</string>
+    <string name="private_tab_note">Pestaña privada: nada de esta pestaña se conserva: sin historial, sin favoritos, y sus cookies y datos de sitio viven aparte y se borran al cerrarla. Una excepción: un archivo que descargues desde esta pestaña se guarda en Descargas y aparece allí, como cualquier descarga.</string>
     <string name="share_chooser">Compartir página</string>
     <string name="open_in_chooser">Abrir en…</string>
     <string name="no_other_app">Ninguna otra aplicación puede abrir este enlace</string>
@@ -143,6 +144,9 @@
     <string name="tor_indicator">TOR</string>
     <string name="tor_honest_note">Las pestañas Tor se enrutan por la red Tor. Esto no es el paquete completo de resistencia a huellas digitales de Tor Browser. Las pestañas normales y privadas nunca usan Tor.</string>
     <string name="tor_http_note">El enrutamiento Tor está activo, pero esta página en sí no es HTTPS: su contenido no está cifrado de extremo a extremo.</string>
+    <string name="tor_onion_note">Este es un servicio onion: la conexión en sí está cifrada de extremo a extremo por el protocolo onion, por lo que HTTPS no es necesario aquí.</string>
+    <string name="tor_onion_rerouted">Las direcciones onion se abren en el espacio Tor: te llevamos allí ahora.</string>
+    <string name="tor_profile_fallback_note">Nota: el perfil Tor separado fue rechazado en este dispositivo, por lo que este espacio comparte el almacenamiento del perfil predeterminado del navegador. El enrutamiento Tor no se ve afectado.</string>
     <string name="tor_home_note">Esta pestaña se enruta por Tor. Escribe una dirección para empezar: las direcciones .onion funcionan aquí.</string>
     <string name="tor_connecting_body">Tor está creando un circuito. No se carga ninguna página hasta confirmar la conexión: una pestaña Tor nunca se carga sin Tor.</string>
     <string name="tor_failed_generic">Tor no pudo conectarse. No se cargó ninguna página sin Tor.</string>
@@ -185,7 +189,7 @@
     <string name="tor_notification_text">Tor permanece conectado mientras haya pestañas Tor abiertas.</string>
     <string name="tor_permission_rationale">Ogre Browser necesita permiso de notificaciones para mostrar el estado que Android exige mientras Tor permanece conectado en segundo plano.</string>
     <string name="tor_settings_section">Tor</string>
-    <string name="tor_settings_body">Las pestañas Tor se enrutan por la red Tor en un espacio separado y fijado al proxy. Esto no es el paquete completo de resistencia a huellas digitales de Tor Browser; enruta el tráfico por Tor, pero no hace que este navegador sea idéntico a Tor Browser. Las pestañas normales y privadas nunca usan Tor. Las direcciones de las pestañas Tor se conservan en la bandeja de pestañas para que sigan ahí cuando vuelvas; las pestañas Tor nunca escriben historial ni marcadores, y sus datos de sitios se borran cuando se cierra la última pestaña Tor. Las descargas iniciadas en el espacio Tor se guardan en la carpeta Descargas del dispositivo y aparecen en Descargas con su dirección.</string>
+    <string name="tor_settings_body">Las pestañas Tor se enrutan por la red Tor en un espacio separado y fijado al proxy. Esto no es el paquete completo de resistencia a huellas digitales de Tor Browser; enruta el tráfico por Tor, pero no hace que este navegador sea idéntico a Tor Browser. Las pestañas normales y privadas nunca usan Tor. Las pestañas abiertas se conservan y se restauran cuando la aplicación se reinicia: las pestañas normales recargan sus páginas, y las direcciones de las pestañas Tor se conservan en la bandeja de pestañas para que sigan ahí cuando vuelvas; una pestaña Tor restaurada no carga ninguna página hasta que Tor se haya reconectado y abras el espacio Tor. Las pestañas privadas nunca se conservan ni se restauran. Las pestañas Tor nunca escriben historial ni favoritos, y sus datos de sitios se borran cuando se cierra la última pestaña Tor. Las descargas iniciadas en el espacio Tor se guardan en la carpeta Descargas del dispositivo y aparecen en Descargas con su dirección.</string>
     <string name="tor_shields_note">Escudos del espacio Tor. El panel de uBlock no está disponible en el espacio Tor.</string>
 
     <!-- Auth prompt -->
@@ -226,4 +230,35 @@
     <string name="site_compat_use_standard">Usar comportamiento estándar</string>
     <string name="site_compat_restore_rule">Restaurar regla de compatibilidad</string>
     <string name="site_compat_clear_choice">Borrar elección guardada</string>
+    <!-- Importación / exportación de favoritos + navegador
+         predeterminado (1.3.0). Las CLAVES de las superficies
+         renombradas conservan sus nombres históricos (solo
+         internos); todo lo que ve el usuario dice Favoritos. -->
+    <string name="favorites_import">Importar Favoritos</string>
+    <string name="favorites_export">Exportar Favoritos</string>
+    <string name="favorites_import_guidance">Para traer favoritos desde otro navegador: en ese navegador, exporta tus favoritos/marcadores como un archivo HTML (Firefox también puede guardar una copia de seguridad JSON) y luego toca Importar Favoritos y elige ese archivo. Android no permite que Ogre Browser lea directamente los datos privados de otro navegador, así que la importación siempre empieza desde un archivo que exportas tú.</string>
+    <string name="favorites_import_result">Importación terminada: %1$d añadidos, %2$d omitidos</string>
+    <string name="favorites_import_failed">Ese archivo no pudo leerse como una exportación de favoritos. No se importó nada.</string>
+    <string name="favorites_export_done">Favoritos exportados</string>
+    <string name="favorites_export_failed">El archivo de favoritos no pudo escribirse. No se exportó nada.</string>
+    <string name="favorites_in_folder">Carpeta: %1$s</string>
+    <!-- 1.3.6: la pestaña Recomendaciones de Favoritos —
+         los enlaces importantes de Sentinel, incluidos con
+         la app (data/Recommendations.kt). -->
+    <string name="favorites_tab_recommendations">Recomendaciones</string>
+    <string name="favorites_recommended_note">Los enlaces importantes de Sentinel, guardados con la app. No se pueden editar ni eliminar.</string>
+    <string name="rec_main_site">Sitio principal</string>
+    <string name="rec_products">Productos</string>
+    <string name="rec_trust">Confianza / verifica la LLC</string>
+    <string name="rec_command">Sentinel Command</string>
+    <string name="rec_academy">Sentinel Academy</string>
+    <string name="rec_demo">Demo de Command</string>
+    <string name="rec_yelp">Perfil en Yelp</string>
+    <string name="rec_mail">Sentinel Mail</string>
+    <string name="settings_default_browser_section">Navegador predeterminado</string>
+    <string name="default_browser_status_default">Ogre Browser es tu navegador predeterminado</string>
+    <string name="default_browser_status_not_default">Ogre Browser no es tu navegador predeterminado</string>
+    <string name="default_browser_set_button">Establecer Ogre Browser como predeterminado</string>
+    <string name="home_default_browser_banner">Haz que Ogre Browser sea tu navegador predeterminado, para que los enlaces web se abran aquí.</string>
+    <string name="dismiss">Descartar</string>
 </resources>

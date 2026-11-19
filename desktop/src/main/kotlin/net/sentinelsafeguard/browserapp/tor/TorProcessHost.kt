@@ -25,8 +25,10 @@ import java.io.File
 //           tab set the parent holds).
 //   SYNC    the parent writes tor-session.json (tab set +
 //           selection) and tor-commands.json (sequenced browsing
-//           actions); the child answers on tor-session-live.json
-//           and narrates itself on tor-child-status.json. All
+//           actions); the child answers on tor-session-live.json,
+//           narrates itself on tor-child-status.json, and asks
+//           for main-window surfaces (Settings / About from its
+//           3-dot menu, 1.2.0) on tor-surface-request.json. All
 //           files are JsonFile atomic writes, read defensively.
 //   EXIT    the child is always exited BEFORE the daemon stops
 //           (requestExit: stop marker, bounded wait, destroy,
@@ -64,6 +66,13 @@ class TorProcessHost(
         /** A fresh live report from the child (its Tor tabs as
          *  navigated / opened / closed in the Tor window). */
         fun onTorLiveTabs(tabs: List<TabState>, selectedId: String?)
+
+        /** The child asked for a main-window surface (Desktop
+         *  1.2.0): a ChromeLogic.ToolbarDestination name from
+         *  its 3-dot menu whose behavior is a hand-back
+         *  (SETTINGS / ABOUT). The parent opens the panel and
+         *  raises its window. */
+        fun onTorSurfaceRequest(destination: String)
     }
 
     enum class WindowState { NOT_RUNNING, STARTING, RUNNING, FAILED }
@@ -246,6 +255,8 @@ class TorProcessHost(
     private fun pollLive(proc: Process) {
         var lastLiveStamp = -1L
         var lastStatusStamp = -1L
+        var lastRequestStamp = -1L
+        var lastRequestSeq = 0L
         while (proc.isAlive && sessionLive) {
             val liveFile = sessionFile(LIVE_FILE)
             val stamp = if (liveFile.exists()) liveFile.lastModified() else -1L
@@ -283,6 +294,20 @@ class TorProcessHost(
                     }
                 }
             }
+            val requestFile = sessionFile(REQUEST_FILE)
+            val rStamp = if (requestFile.exists()) requestFile.lastModified() else -1L
+            if (rStamp != -1L && rStamp != lastRequestStamp) {
+                lastRequestStamp = rStamp
+                val text = runCatching { requestFile.readText() }.getOrNull()
+                val request = text?.let { TorSurfaceRequest.parse(it) }
+                // Consumed by sequence, exactly once: a re-read
+                // of the same request (the file outlives its
+                // consumption until the session wipe) is a no-op.
+                if (request != null && request.seq > lastRequestSeq) {
+                    lastRequestSeq = request.seq
+                    events.onTorSurfaceRequest(request.destination)
+                }
+            }
             Thread.sleep(400)
         }
     }
@@ -306,6 +331,7 @@ class TorProcessHost(
         const val LIVE_FILE = "tor-session-live.json"
         const val COMMANDS_FILE = "tor-commands.json"
         const val STATUS_FILE = "tor-child-status.json"
+        const val REQUEST_FILE = "tor-surface-request.json"
         const val STOP_FILE = "tor-stop"
         const val CHILD_LOG = "tor-child.log"
     }

@@ -36,13 +36,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
@@ -51,7 +50,9 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Warning
@@ -97,6 +98,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import net.sentinelsafeguard.browserapp.R
+import net.sentinelsafeguard.browserapp.data.Bookmark
+import net.sentinelsafeguard.browserapp.data.DefaultBrowser
 import net.sentinelsafeguard.browserapp.data.SearchEngine
 import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.engine.Downloads
@@ -127,13 +130,14 @@ import org.mozilla.geckoview.GeckoView
 // defect, and this file is where that rule is kept.
 // ---------------------------------------------------------------------------
 
-enum class SubScreen { NONE, BOOKMARKS, HISTORY, DOWNLOADS, SETTINGS, TOR_CONNECTIONS }
+enum class SubScreen { NONE, FAVORITES, HISTORY, DOWNLOADS, SETTINGS, ABOUT, TOR_CONNECTIONS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowserScreen(vm: BrowserViewModel) {
     val context = LocalContext.current
     val state by vm.state.collectAsState()
+    val favorites by vm.bookmarks.collectAsState()
     val selected = state.selected
     val reduced = rememberReducedMotion()
 
@@ -153,15 +157,43 @@ fun BrowserScreen(vm: BrowserViewModel) {
         vm.importTorSync()
         // 1.1.1 (WS3): leaving the Tor space via "Tor
         // connections" opens the connections view here, where
-        // the control connection lives.
-        if (result.data?.getBooleanExtra(TorActivity.EXTRA_OPEN_CONNECTIONS, false) == true) {
-            subScreen = SubScreen.TOR_CONNECTIONS
-        }
+        // the control connection lives. 1.3.5: the Tor space's
+        // toolbar Settings/About entries hand back the same
+        // way — the main window opens the requested sub-screen
+        // (ChromeLogic.subScreenForTorReturn pins the mapping).
+        val requested = ChromeLogic.subScreenForTorReturn(
+            openConnections =
+                result.data?.getBooleanExtra(TorActivity.EXTRA_OPEN_CONNECTIONS, false) == true,
+            openSettings =
+                result.data?.getBooleanExtra(TorActivity.EXTRA_OPEN_SETTINGS, false) == true,
+            openAbout =
+                result.data?.getBooleanExtra(TorActivity.EXTRA_OPEN_ABOUT, false) == true,
+        )
+        if (requested != null) subScreen = requested
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* Denied or granted, Tor still runs — see TorKeeperService. */ }
+
+    // Default browser (1.3.0): status is computed live (the
+    // pure decision lives in data/DefaultBrowser.kt; the
+    // platform facts are gathered by isOgreDefaultBrowser
+    // below), refreshed whenever a sub-screen closes — the
+    // Settings set-default flow returns through here — and
+    // after this screen's own role request returns.
+    var isDefaultBrowser by remember { mutableStateOf(isOgreDefaultBrowser(context)) }
+    var defaultBannerDismissed by remember {
+        mutableStateOf(vm.settingsStore.defaultBrowserPromptDismissed)
+    }
+    val defaultBrowserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { isDefaultBrowser = isOgreDefaultBrowser(context) }
+    LaunchedEffect(subScreen) { isDefaultBrowser = isOgreDefaultBrowser(context) }
+
+    fun requestDefaultBrowser() {
+        runCatching { defaultBrowserLauncher.launch(buildDefaultBrowserIntent(context)) }
+    }
 
     // Notification permission for media playback is asked IN
     // CONTEXT — the first time a page's media actually activates
@@ -184,28 +216,47 @@ fun BrowserScreen(vm: BrowserViewModel) {
         }
     }
 
-    fun openTorSpace(selectedId: String?) {
-        vm.writeTorSync(selectedId)
+    fun openTorSpace(selectedId: String?, extraTorUrl: String = "") {
+        vm.writeTorSync(selectedId, extraTorUrl)
         torLauncher.launch(
             Intent(context, TorActivity::class.java)
                 .putExtra(TorActivity.EXTRA_SOCKS_PORT, vm.torSocksPort()),
         )
     }
 
-    fun requestNewTorTab() {
+    fun requestNewTorTab(url: String = "") {
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             Toast.makeText(context, R.string.tor_permission_rationale, Toast.LENGTH_LONG).show()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (torState.isReady) {
-            val tab = vm.newTorTab()
+            val tab = vm.newTorTab(url)
             openTorSpace(tab?.id)
         } else {
             // STARTING path: Tor space opens in its connecting
             // state; no session exists until READY is confirmed.
+            // A rerouted .onion URL (F-04) cannot become a tab
+            // record until the transport is READY (TabStore
+            // refuses TOR while not ready) — it is carried in
+            // the sync file directly, and TorActivity reads its
+            // tabs from that file, so the onion page is waiting
+            // in Tor space when the circuit is up. The main
+            // store's import on return picks the record up.
             vm.startTor()
-            openTorSpace(null)
+            openTorSpace(null, extraTorUrl = url)
         }
+    }
+
+    // F-04 (1.3.1): the ViewModel's load funnel refused an
+    // .onion address in a non-Tor tab (it must never resolve
+    // over clearnet DNS) and rerouted it here — run the same
+    // Tor entry flow with that URL, once per reroute.
+    val pendingOnionUrl by vm.onionTorRequests.collectAsState()
+    LaunchedEffect(pendingOnionUrl) {
+        val url = pendingOnionUrl ?: return@LaunchedEffect
+        vm.consumeOnionTorRequest()
+        Toast.makeText(context, R.string.tor_onion_rerouted, Toast.LENGTH_LONG).show()
+        requestNewTorTab(url)
     }
 
     // Fullscreen (video): hide/show the system bars with the
@@ -318,8 +369,16 @@ fun BrowserScreen(vm: BrowserViewModel) {
                         onSubmitAddress = { vm.submitAddress(it) },
                         onNewPrivateTab = { vm.newTab(TabKind.PRIVATE) },
                         onNewTorTab = { requestNewTorTab() },
-                        onBookmarks = { subScreen = SubScreen.BOOKMARKS },
+                        onFavorites = { subScreen = SubScreen.FAVORITES },
                         onHistory = { subScreen = SubScreen.HISTORY },
+                        favorites = favorites,
+                        isDefaultBrowser = isDefaultBrowser,
+                        defaultBannerDismissed = defaultBannerDismissed,
+                        onSetDefaultBrowser = { requestDefaultBrowser() },
+                        onDismissDefaultBanner = {
+                            defaultBannerDismissed = true
+                            vm.setDefaultBrowserPromptDismissed(true)
+                        },
                     )
                 } else {
                     EngineSurface(vm = vm, tabId = selected.id)
@@ -518,15 +577,47 @@ private fun ChromeBar(
                 BadgedBox(badge = {
                     if (shieldsTotal > 0) Badge(containerColor = SentinelGreen) { Text(shieldsTotal.toString()) }
                 }) {
-                    Icon(Icons.Filled.Shield, stringResource(R.string.shields_title))
+                    // 1.3.6 (owner design correction): the
+                    // shield renders emerald — OUTLINE at rest,
+                    // SOLID once the shield is active on this
+                    // tab, where active is the badge's own
+                    // condition (blocked count > 0), decided
+                    // by ChromeLogic.shieldFaceFor.
+                    Icon(
+                        if (ChromeLogic.shieldFaceFor(shieldsTotal) ==
+                            ShieldFace.SOLID
+                        ) {
+                            Icons.Filled.Shield
+                        } else {
+                            Icons.Outlined.Shield
+                        },
+                        stringResource(R.string.shields_title),
+                        tint = ChromeLogic.ToolbarIconTint,
+                    )
                 }
+            }
+            // 1.3.5 (owner order): Favorites gets its own button
+            // beside the shield — one tap to the favorites list,
+            // in addition to the overflow menu's entry.
+            IconButton(
+                onClick = {
+                    onSubScreen(ChromeLogic.subScreenFor(ChromeLogic.StarDestination))
+                },
+            ) {
+                Icon(Icons.Filled.Star, stringResource(R.string.menu_bookmarks))
             }
             IconButton(onClick = onTabs) {
                 TabsCountBox(count = tabCount)
             }
             Box {
                 IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Filled.MoreVert, stringResource(R.string.menu))
+                    // 1.3.6 (owner design correction): the
+                    // 3-dot overflow button renders emerald.
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        stringResource(R.string.menu),
+                        tint = ChromeLogic.ToolbarIconTint,
+                    )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
@@ -574,7 +665,7 @@ private fun ChromeBar(
                                 )
                             },
                             leadingIcon = {
-                                Icon(if (marked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, null)
+                                Icon(if (marked) Icons.Filled.Star else Icons.Filled.StarBorder, null)
                             },
                             onClick = {
                                 menuOpen = false
@@ -587,7 +678,9 @@ private fun ChromeBar(
                         leadingIcon = { Icon(Icons.Filled.Star, null) },
                         onClick = {
                             menuOpen = false
-                            onSubScreen(SubScreen.BOOKMARKS)
+                            onSubScreen(
+                                ChromeLogic.subScreenFor(ToolbarDestination.FAVORITES),
+                            )
                         },
                     )
                     DropdownMenuItem(
@@ -659,7 +752,23 @@ private fun ChromeBar(
                         leadingIcon = { Icon(Icons.Filled.Settings, null) },
                         onClick = {
                             menuOpen = false
-                            onSubScreen(SubScreen.SETTINGS)
+                            onSubScreen(
+                                ChromeLogic.subScreenFor(ToolbarDestination.SETTINGS),
+                            )
+                        },
+                    )
+                    // 1.3.5: About joins Settings at the top
+                    // level of the overflow — one tap from
+                    // anywhere in browsing, no longer only the
+                    // bottom of the Settings list.
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.menu_about)) },
+                        leadingIcon = { Icon(Icons.Filled.Info, null) },
+                        onClick = {
+                            menuOpen = false
+                            onSubScreen(
+                                ChromeLogic.subScreenFor(ToolbarDestination.ABOUT),
+                            )
                         },
                     )
                 }
@@ -714,8 +823,13 @@ private fun HomeSurface(
     onSubmitAddress: (String) -> Unit,
     onNewPrivateTab: () -> Unit,
     onNewTorTab: () -> Unit,
-    onBookmarks: () -> Unit,
+    onFavorites: () -> Unit,
     onHistory: () -> Unit,
+    favorites: List<Bookmark> = emptyList(),
+    isDefaultBrowser: Boolean = true,
+    defaultBannerDismissed: Boolean = true,
+    onSetDefaultBrowser: () -> Unit = {},
+    onDismissDefaultBanner: () -> Unit = {},
 ) {
     var homeText by remember { mutableStateOf("") }
     val privateTab = PrivacyRules.isEphemeral(tabKind)
@@ -752,6 +866,27 @@ private fun HomeSurface(
                 Icon(Icons.Filled.VisibilityOff, null, tint = SentinelGreen, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.private_tab_note), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (DefaultBrowser.shouldShowHomeBanner(isDefaultBrowser, defaultBannerDismissed)) {
+            Spacer(Modifier.height(16.dp))
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(SentinelContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.home_default_browser_banner),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row {
+                    TextButton(onClick = onSetDefaultBrowser) {
+                        Text(stringResource(R.string.default_browser_set_button))
+                    }
+                    TextButton(onClick = onDismissDefaultBanner) {
+                        Text(stringResource(R.string.dismiss))
+                    }
+                }
             }
         }
         Spacer(Modifier.height(30.dp))
@@ -797,7 +932,7 @@ private fun HomeSurface(
                 icon = Icons.Filled.Star,
                 label = stringResource(R.string.menu_bookmarks),
                 reduced = reduced,
-                onClick = onBookmarks,
+                onClick = onFavorites,
                 modifier = Modifier.weight(1f),
             )
             HomeQuickAction(
@@ -807,6 +942,53 @@ private fun HomeSurface(
                 onClick = onHistory,
                 modifier = Modifier.weight(1f),
             )
+        }
+        // Favorites on Home (1.3.0): when favorites exist, the
+        // first few are listed right here — tapping one opens
+        // it in this tab. Normal tabs only: a private or Tor
+        // home never displays the saved list.
+        if (!privateTab && favorites.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Text(
+                stringResource(R.string.bookmarks_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = ChromeLogic.HomeTitleColor,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth()) {
+                favorites.take(5).forEach { favorite ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSubmitAddress(favorite.url) }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Star, null,
+                            tint = SentinelGreen, modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                favorite.title.ifBlank { favorite.url },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SentinelText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                UrlLogic.hostOf(favorite.url).ifBlank { favorite.url },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SentinelMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.weight(1f))
     }
@@ -1246,6 +1428,67 @@ private fun FindBar(vm: BrowserViewModel, onClose: () -> Unit) {
 
 // Referenced by ListScreens for the clipboard copy action on
 // long-press of a URL row (kept here so the helper has one home).
+// ---------------------------------------------------------------------------
+// Default-browser platform glue (1.3.0). The DECISION is pure
+// (data/DefaultBrowser.kt); these two functions only gather the
+// platform facts and build the platform intent. Shared by
+// BrowserScreen (Home banner) and ListScreens (Settings section).
+// ---------------------------------------------------------------------------
+
+/** True when Ogre Browser is the system default browser: the
+ *  ROLE_BROWSER role on API 29+, otherwise the package the
+ *  system resolves a web VIEW intent to. */
+internal fun isOgreDefaultBrowser(context: Context): Boolean {
+    val sdk = android.os.Build.VERSION.SDK_INT
+    val roleHeld: Boolean? = if (DefaultBrowser.useRoleManager(sdk)) {
+        runCatching {
+            val roleManager = context.getSystemService(
+                android.app.role.RoleManager::class.java,
+            )
+            roleManager?.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)
+        }.getOrNull()
+    } else {
+        null
+    }
+    val resolvedPackage: String? = if (DefaultBrowser.useRoleManager(sdk)) {
+        null
+    } else {
+        runCatching {
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                android.net.Uri.parse("https://example.com"),
+            ).addCategory(Intent.CATEGORY_BROWSABLE)
+            context.packageManager.resolveActivity(intent, 0)
+                ?.activityInfo?.packageName
+        }.getOrNull()
+    }
+    return DefaultBrowser.isDefault(sdk, roleHeld, resolvedPackage, context.packageName)
+}
+
+/** The intent that asks the system to make Ogre the default:
+ *  the ROLE_BROWSER request on API 29+ when the role is
+ *  available, otherwise the system's default-apps settings. */
+internal fun buildDefaultBrowserIntent(context: Context): Intent {
+    if (DefaultBrowser.useRoleManager(android.os.Build.VERSION.SDK_INT)) {
+        val roleIntent = runCatching {
+            val roleManager = context.getSystemService(
+                android.app.role.RoleManager::class.java,
+            )
+            if (roleManager != null &&
+                roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER)
+            ) {
+                roleManager.createRequestRoleIntent(
+                    android.app.role.RoleManager.ROLE_BROWSER,
+                )
+            } else {
+                null
+            }
+        }.getOrNull()
+        if (roleIntent != null) return roleIntent
+    }
+    return Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+}
+
 internal fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("url", text))

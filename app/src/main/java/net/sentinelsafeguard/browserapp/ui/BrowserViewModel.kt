@@ -7,11 +7,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import net.sentinelsafeguard.browserapp.data.Bookmark
 import net.sentinelsafeguard.browserapp.data.BookmarksStore
+import net.sentinelsafeguard.browserapp.data.FavoritesImport
+import net.sentinelsafeguard.browserapp.data.ImportFavoritesResult
 import net.sentinelsafeguard.browserapp.data.DownloadsStore
 import net.sentinelsafeguard.browserapp.data.HistoryEntry
 import net.sentinelsafeguard.browserapp.data.HistoryStore
 import net.sentinelsafeguard.browserapp.data.JsonFile
 import net.sentinelsafeguard.browserapp.data.SearchEngine
+import net.sentinelsafeguard.browserapp.data.SessionFile
+import net.sentinelsafeguard.browserapp.data.SessionPersistence
 import net.sentinelsafeguard.browserapp.data.SettingsStore
 import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
@@ -22,6 +26,7 @@ import net.sentinelsafeguard.browserapp.engine.ExtensionState
 import net.sentinelsafeguard.browserapp.engine.SessionHost
 import net.sentinelsafeguard.browserapp.engine.TabHostEvent
 import net.sentinelsafeguard.browserapp.media.MediaPlaybackController
+import net.sentinelsafeguard.browserapp.tor.OnionGate
 import net.sentinelsafeguard.browserapp.tor.TorManager
 import net.sentinelsafeguard.browserapp.tor.TorReadiness
 import net.sentinelsafeguard.browserapp.tor.TorStatus
@@ -71,6 +76,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private val shields = ShieldCounts()
     private val errors = mutableMapOf<String, String>()
 
+    /** The last serialized tab session actually written to the
+     *  session file (1.3.1), for the write-coalescing compare in
+     *  persistSession. Null = nothing written yet in this
+     *  process (or persistence was wiped). Declared here, BEFORE
+     *  the init block, because restore runs from init and writes
+     *  it — a declaration below init would be re-initialized
+     *  after init ran and silently forget the first write. */
+    private var lastPersistedSessionJson: String? = null
+
     private val _state = MutableStateFlow(BrowserUiState())
     val state: StateFlow<BrowserUiState> = _state
 
@@ -79,6 +93,24 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _pendingAuth = MutableStateFlow<AuthChallenge?>(null)
     val pendingAuth: StateFlow<AuthChallenge?> = _pendingAuth
+
+    /** F-04 (1.3.1): an .onion URL that the load funnel refused
+     *  in a non-Tor tab and rerouted to the Tor flow — the URL
+     *  awaiting the UI's Tor entry (BrowserScreen's
+     *  requestNewTorTab mechanism: start Tor, make the Tor tab
+     *  for this URL, open Tor space). A URL is a request, not
+     *  state: the UI consumes it exactly once via
+     *  [consumeOnionTorRequest]. Null = no reroute pending. */
+    private val _onionTorRequests = MutableStateFlow<String?>(null)
+    val onionTorRequests: StateFlow<String?> = _onionTorRequests
+
+    /** Takes the pending onion reroute, if any, and clears it —
+     *  the UI calls this once per emitted URL. */
+    fun consumeOnionTorRequest(): String? {
+        val url = _onionTorRequests.value
+        _onionTorRequests.value = null
+        return url
+    }
 
     private val _fullScreen = MutableStateFlow(false)
     val fullScreen: StateFlow<Boolean> = _fullScreen
@@ -146,10 +178,90 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         // Warm the runtime so the first navigation and the uBlock
         // install do not wait on first tap.
         BrowserRuntime.get(app.applicationContext)
-        if (tabStore.tabs.isEmpty()) {
+        restorePersistedSession()
+    }
+
+    // -- persistent tabs (1.3.1) ------------------------------------
+    //
+    // The session file (SessionFile/SessionPersistence) mirrors
+    // the TabStore's NORMAL + TOR tabs. publish() is the single
+    // choke point every tab mutation in this class flows through
+    // (open/close/select/reopen, URL and title updates from host
+    // events, Tor import/close), so persisting there is
+    // write-on-every-change by construction. Writes are
+    // coalesced by comparing the SERIALIZED form: progress,
+    // loading and shield updates republish constantly but do not
+    // change the persisted projection (id/kind/url/title/
+    // selected), so they write nothing. MainActivity.onStop and
+    // onCleared flush as backstops; a normal close therefore
+    // cannot lose the last state.
+
+    private fun persistSession() {
+        if (!SessionPersistence.shouldPersist(settingsStore.clearOnExit)) {
+            // Clear-on-exit ON: no session file is kept at all.
+            // The file is deleted when the setting is toggled on
+            // and again at launch; this branch simply never
+            // writes one.
+            lastPersistedSessionJson = null
+            return
+        }
+        val json = SessionPersistence.serialize(tabStore.tabs, tabStore.selectedId)
+        if (json == lastPersistedSessionJson) return
+        SessionFile.writeSerialized(getApplication(), json)
+        lastPersistedSessionJson = json
+    }
+
+    /** Backstop flush for lifecycle edges (MainActivity.onStop,
+     *  onCleared): writes the current session if the serialized
+     *  form moved since the last write — normally a no-op,
+     *  because publish() already persisted every change. */
+    fun flushPersistedSession() {
+        persistSession()
+    }
+
+    /** Launch restore, run BEFORE any session creation: records
+     *  the persisted tabs into the TabStore, then reloads the
+     *  restored NORMAL tabs through the existing [load] flow.
+     *  Restored TOR tabs are records only — no load is attempted
+     *  for them here (and [load] refuses TOR outright): their
+     *  pages load only inside Tor space, after Tor transport is
+     *  READY, via the TorSync handoff, exactly as in 1.3.0.
+     *  With clear-on-exit ON, nothing restores and any session
+     *  file is wiped. With nothing persisted, the historical
+     *  fresh start (one blank normal tab) is unchanged. */
+    private fun restorePersistedSession() {
+        if (!SessionPersistence.shouldRestore(settingsStore.clearOnExit)) {
+            SessionFile.delete(getApplication())
+            lastPersistedSessionJson = null
             tabStore.open(TabKind.NORMAL)
             publish()
+            return
         }
+        val persisted = SessionFile.readForLaunch(getApplication())
+        if (persisted.tabs.isEmpty()) {
+            tabStore.open(TabKind.NORMAL)
+            publish()
+            return
+        }
+        tabStore.restoreSession(persisted.tabs, persisted.selectedId)
+        if (tabStore.tabs.none { it.kind == TabKind.NORMAL }) {
+            // A Tor-only restore (the pure 1.3.0 migration shape)
+            // still lands the user on a usable browser: add the
+            // blank home tab, then put the selection back on the
+            // restored choice (a Tor tab record, if that is what
+            // was selected).
+            val preferred = tabStore.selectedId
+            tabStore.open(TabKind.NORMAL)
+            if (preferred != null) tabStore.select(preferred)
+        }
+        // Reload restored NORMAL tabs through the existing
+        // session flow. TOR tabs are deliberately excluded —
+        // load() would refuse them anyway; PRIVATE tabs cannot
+        // exist here (dropped by parser and store alike).
+        tabStore.tabs
+            .filter { it.kind == TabKind.NORMAL && it.url.isNotBlank() }
+            .forEach { load(it, it.url) }
+        publish()
     }
 
     private fun publish() {
@@ -164,6 +276,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             pendingAuth = _pendingAuth.value,
             fullScreenTabId = if (_fullScreen.value) tabStore.selectedId else null,
         )
+        persistSession()
     }
 
     // -- navigation -------------------------------------------------
@@ -202,6 +315,27 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
         // this process, whose proxy check then threw. A TOR tab's
         // page loads only in Tor space, on the Tor runtime.
         if (tab.kind == TabKind.TOR) return
+        // .onion outside Tor space (1.3.1, audit F-04): an onion
+        // address in a NORMAL or PRIVATE tab must NEVER reach
+        // this process's unproxied runtime — the engine would
+        // resolve the .onion name through clearnet DNS, leaking
+        // exactly what the user meant to keep private (in a
+        // PRIVATE tab, breaking its whole promise), and it could
+        // never work anyway. The pure OnionGate decides; on
+        // ROUTE_TO_TOR the load is refused here and the URL is
+        // handed to the Tor flow via onionTorRequests (the UI
+        // runs its existing requestNewTorTab mechanism with it).
+        // This check sits at the same single funnel as the TOR
+        // guard above, so every navigation path — address
+        // submit, openUrl, VIEW intents, list-surface opens,
+        // reopen, session restore, new-window requests — is
+        // covered, and it runs BEFORE resolveSiteSettings and
+        // sessionFor, so no session is created and no DNS lookup
+        // for the onion name ever starts in this process.
+        if (OnionGate.decide(tab.kind, url) == OnionGate.Decision.ROUTE_TO_TOR) {
+            _onionTorRequests.value = url
+            return
+        }
         errors.remove(tab.id)
         // Per-site settings resolve BEFORE the session is asked
         // for, so a session is never created with the wrong
@@ -293,6 +427,14 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                 BrowserRuntime.clearEngineData(getApplication()) { }
                 historyStore.clear()
                 _history.value = historyStore.all
+                // Clear-on-exit (1.3.1): the persisted tab
+                // session is browsing state too — wipe it here
+                // so nothing from this run restores. (Persistence
+                // is already suppressed while the setting is ON;
+                // this delete covers a file written before the
+                // setting was toggled mid-run.)
+                SessionFile.delete(getApplication())
+                lastPersistedSessionJson = null
             }
             // A browser with no tabs keeps one blank normal tab —
             // the tray's "no tabs" state is reachable only before
@@ -363,9 +505,27 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun torTabs(): List<TabState> = tabStore.tabsOfKind(TabKind.TOR)
 
-    /** Writes the sync file the :tor process will read. */
-    fun writeTorSync(selectedId: String?) {
-        TorSyncFile.write(getApplication(), tabStore.tabsOfKind(TabKind.TOR), selectedId)
+    /** Writes the sync file the :tor process will read.
+     *  [extraTorUrl] (F-04): an .onion URL rerouted from a
+     *  non-Tor tab while Tor was not READY — no Tor tab record
+     *  can exist for it yet (TabStore refuses TOR until the
+     *  transport is ready), so a fresh record for exactly that
+     *  URL rides the sync file and TorActivity opens it in Tor
+     *  space; the main store imports it back on return. */
+    fun writeTorSync(selectedId: String?, extraTorUrl: String = "") {
+        val tabs = tabStore.tabsOfKind(TabKind.TOR).toMutableList()
+        var selected = selectedId
+        if (extraTorUrl.isNotBlank() && tabs.none { it.url == extraTorUrl }) {
+            val tab = TabState(
+                id = java.util.UUID.randomUUID().toString(),
+                kind = TabKind.TOR,
+                url = extraTorUrl,
+                createdAtMs = System.currentTimeMillis(),
+            )
+            tabs += tab
+            selected = tab.id
+        }
+        TorSyncFile.write(getApplication(), tabs, selected)
     }
 
     /** Re-reads the sync file after TorActivity returns and merges
@@ -462,6 +622,30 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeBookmark(url: String) {
         if (bookmarksStore.remove(url)) _bookmarks.value = bookmarksStore.all
+    }
+
+    /** Favorites import (1.3.0): parses a document the owner
+     *  picked (Netscape HTML from any major browser, or a
+     *  Firefox JSON backup) with the pure parser and merges it
+     *  into the store — only new URLs are added. The counts are
+     *  the UI's result message, verbatim. An empty result with
+     *  zero parsed entries reads as an unreadable file there. */
+    fun importFavorites(content: String): ImportFavoritesResult {
+        val entries = FavoritesImport.parse(content)
+        val result = bookmarksStore.importFavorites(entries)
+        if (result.added > 0) _bookmarks.value = bookmarksStore.all
+        return result
+    }
+
+    /** Favorites export (1.3.0): the whole list as Netscape
+     *  HTML, folders preserved — the UI writes it to the
+     *  document the owner picked. */
+    fun exportFavoritesHtml(): String =
+        FavoritesImport.toNetscapeHtml(bookmarksStore.all)
+
+    /** Persists the default-browser Home banner dismissal. */
+    fun setDefaultBrowserPromptDismissed(value: Boolean) {
+        settingsStore.defaultBrowserPromptDismissed = value
     }
 
     fun clearHistory() {
@@ -636,9 +820,17 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
                     .setPackage(app.packageName),
             )
         }
+        // (f) Persistent tabs (1.3.1): the publish below also
+        // persists the session, and the store at this point holds
+        // no private or Tor tabs — so the session file's Tor
+        // records are removed by the same write, exactly as the
+        // dialog copy promises ("Tor tab records are removed").
+        // NORMAL tabs are still open and stay in the session:
+        // the copy does not close them, and the persisted session
+        // mirrors the tabs the user can still see in the tray.
         publish()
         // (a) The main runtime's engine data + the history list.
-        // (e) Bookmarks, downloaded files and the downloads LIST
+        // (e) Favorites, downloaded files and the downloads LIST
         // are kept — the dialog copy says exactly that.
         BrowserRuntime.clearEngineData(getApplication()) { ok ->
             if (ok) {
@@ -655,6 +847,17 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setClearOnExit(value: Boolean) {
         settingsStore.clearOnExit = value
+        if (value) {
+            // Turning clear-on-exit ON wipes any persisted tab
+            // session immediately (1.3.1): the setting's promise
+            // is that browsing state is cleared, and a session
+            // file kept on disk would quietly break it. Turning
+            // it OFF resumes persistence from the current tabs.
+            SessionFile.delete(getApplication())
+            lastPersistedSessionJson = null
+        } else {
+            persistSession()
+        }
     }
 
     fun setBackgroundPlayback(value: Boolean) {
@@ -672,6 +875,10 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        // Final backstop flush (1.3.1): if the process is being
+        // torn down with the ViewModel, the last tab state is on
+        // disk before anything else releases.
+        flushPersistedSession()
         mediaController.release()
         super.onCleared()
     }

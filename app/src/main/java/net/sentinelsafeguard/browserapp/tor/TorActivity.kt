@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,14 +32,22 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,7 +77,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import net.sentinelsafeguard.browserapp.R
+import net.sentinelsafeguard.browserapp.data.Bookmark
+import net.sentinelsafeguard.browserapp.data.BookmarksStore
 import net.sentinelsafeguard.browserapp.data.JsonFile
+import net.sentinelsafeguard.browserapp.data.RecommendedLinks
 import net.sentinelsafeguard.browserapp.data.SettingsStore
 import net.sentinelsafeguard.browserapp.engine.AuthChallenge
 import net.sentinelsafeguard.browserapp.engine.Downloads
@@ -85,7 +98,13 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
 import net.sentinelsafeguard.browserapp.ui.ChromeLogic
+import net.sentinelsafeguard.browserapp.ui.FavoritesTab
+import net.sentinelsafeguard.browserapp.ui.FavoritesTabRow
 import net.sentinelsafeguard.browserapp.ui.OmniboxIndicator
+import net.sentinelsafeguard.browserapp.ui.ShieldFace
+import net.sentinelsafeguard.browserapp.ui.ToolbarDestination
+import net.sentinelsafeguard.browserapp.ui.TorToolbarAction
+import net.sentinelsafeguard.browserapp.ui.recommendedTitleRes
 import net.sentinelsafeguard.browserapp.ui.SentinelOmnibox
 import net.sentinelsafeguard.browserapp.ui.TorFailureLine
 import net.sentinelsafeguard.browserapp.ui.rememberReducedMotion
@@ -94,8 +113,6 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme
 import org.mozilla.geckoview.GeckoView
 import org.torproject.jni.TorService
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -113,6 +130,28 @@ import java.util.concurrent.Executors
 // while this space is open; if status leaves ON, all sessions
 // close immediately, the failed state shows, and closing returns
 // to the main process which re-reads the sync file.
+//
+// RECOVERY (1.3.3): when TorRuntime's ladder proves this
+// process's Gecko engine dead (terminal GeckoThread state), the
+// space does not show a failure card — it recycles: writeBack,
+// relaunch itself with the recovery chain extras, finish, and
+// kill its own process, so the relaunched instance is created
+// in a fresh :tor process (see performRecycle). One recycle per
+// chain; a second death lands on the normal failure card with
+// both processes' evidence in the detail.
+//
+// CONFIGURATION MATRIX (1.3.4): the 1.3.3 ladder executed
+// fully on the owner's device and BOTH processes died at the
+// identical native-startup point with the profile ABSENT —
+// the startup configuration itself is the defect (see
+// TorEngineVariantMatrix). This activity now also carries the
+// chain's AttemptPlan across recycles: each relaunched
+// instance runs the plan's current variant (V1 mkdirs +
+// -profile / V2 no -profile argument / V3 minimal settings in
+// search mode; the persisted winner's post-wipe retry in
+// winner mode), exactly one create per process, until a
+// variant reaches RUNNING or the plan is exhausted and the
+// failure card carries the whole matrix's evidence.
 // ---------------------------------------------------------------------------
 
 class TorActivity : ComponentActivity() {
@@ -134,6 +173,17 @@ class TorActivity : ComponentActivity() {
      *  process's binder casts cannot reach it). */
     @Volatile
     private var openConnectionsRequested = false
+
+    /** 1.3.5: the toolbar hand-offs — set when the owner taps
+     *  Settings or About in this space's 3-dot menu; the main
+     *  window opens that sub-screen on return (both screens
+     *  live in the MAIN process, exactly like the connections
+     *  view above). */
+    @Volatile
+    private var openSettingsRequested = false
+
+    @Volatile
+    private var openAboutRequested = false
     private val authState = mutableStateOf<AuthChallenge?>(null)
     private val fullScreenState = mutableStateOf(false)
     private val shields = ShieldCounts()
@@ -154,6 +204,36 @@ class TorActivity : ComponentActivity() {
 
     @Volatile
     private var torPortUsed: Int = -1
+
+    /** 1.3.3: this instance's recovery chain (TorEngineRecovery).
+     *  Read from the relaunch extras when a previous :tor process
+     *  recycled into this one; a fresh chain (new UUID, zero
+     *  recycles spent) otherwise. Set in onCreate before the
+     *  setup sequence runs. */
+    private var recoveryChain: RecoveryChain = RecoveryChain("", 0)
+
+    /** 1.3.3: the previous process's terminal evidence, carried
+     *  over a recycle in EXTRA_RECOVERY_EVIDENCE. Appended to
+     *  this process's failure detail when this process also
+     *  fails, so one card tells both processes' story. */
+    private var previousRecoveryEvidence: String = ""
+
+    /** 1.3.4: this instance's startup-configuration plan
+     *  (TorEngineVariantMatrix): which variant this process
+     *  attempts and what a terminal verdict advances to. Read
+     *  from the relaunch extras when a previous :tor process
+     *  recycled into this one; built fresh from the persisted
+     *  configuration (TorRuntime.readEngineConfig) otherwise.
+     *  Set in onCreate before the setup sequence runs. The
+     *  default is the canonical search — it is replaced in
+     *  onCreate before any use. */
+    private var attemptPlan: AttemptPlan =
+        TorEngineVariantMatrix.planFor(PersistedEngineConfig.EMPTY)
+
+    /** 1.3.3: recycle latch — a TorActivity instance attempts
+     *  the process recycle AT MOST once, whatever path asks. */
+    @Volatile
+    private var recycleAttempted = false
 
     private val io = Executors.newSingleThreadExecutor { r ->
         Thread(r, "sentinel-tor-activity").apply { isDaemon = true }
@@ -234,6 +314,28 @@ class TorActivity : ComponentActivity() {
             selectedState.value = tab.id
         }
         val socksPort = intent.getIntExtra(EXTRA_SOCKS_PORT, -1)
+        // 1.3.3: the recovery chain for this Tor open — the
+        // relaunch extras when a dead engine's process recycled
+        // into this instance, a fresh chain otherwise.
+        recoveryChain = RecoveryChain(
+            chainId = intent.getStringExtra(EXTRA_CHAIN_ID)?.takeIf { it.isNotBlank() }
+                ?: UUID.randomUUID().toString(),
+            recyclesUsed = intent.getIntExtra(EXTRA_RECYCLES_USED, 0).coerceAtLeast(0),
+        )
+        previousRecoveryEvidence = intent.getStringExtra(EXTRA_RECOVERY_EVIDENCE) ?: ""
+        // 1.3.4: the startup-configuration plan for this Tor
+        // open — the relaunch extras when a dead engine's
+        // process recycled into this instance (the matrix's
+        // verdict chose the next plan), a fresh plan from the
+        // persisted configuration otherwise. A garbled extras
+        // plan restores as null and falls back to the fresh
+        // plan: a corrupt plan must never wedge Tor shut.
+        attemptPlan = AttemptPlan.restore(
+            idsCsv = intent.getStringExtra(EXTRA_VARIANT_PLAN),
+            index = intent.getIntExtra(EXTRA_VARIANT_INDEX, -1),
+            fromWinner = intent.getBooleanExtra(EXTRA_PLAN_FROM_WINNER, false),
+            corpseCleared = intent.getBooleanExtra(EXTRA_CORPSE_CLEARED, false),
+        ) ?: TorEngineVariantMatrix.planFor(TorRuntime.readEngineConfig(this))
 
         val filter = IntentFilter().apply {
             addAction(TorService.ACTION_STATUS)
@@ -256,9 +358,12 @@ class TorActivity : ComponentActivity() {
             // is never trusted on its own — not the intent extra,
             // not tor-port.txt (which a crashed Tor could leave
             // stale). A candidate port is used only after THIS
-            // process independently probes it: a live TCP connect
-            // to 127.0.0.1:<port> must succeed, and only then is
-            // the runtime created with prefs pinned to that port.
+            // process independently probes it: a live SOCKS5
+            // handshake with 127.0.0.1:<port> must succeed (the
+            // shared SocksProbe — 1.3.1/F-01; a bare TCP connect
+            // proved only that something was listening), and only
+            // then is the runtime created with prefs pinned to
+            // that port.
             // If no candidate probes live within the deadline, the
             // space fails closed and nothing loads.
             val deadline = System.currentTimeMillis() + 90_000L
@@ -278,13 +383,20 @@ class TorActivity : ComponentActivity() {
                 }
                 if (effectivePort <= 0) Thread.sleep(500L)
             }
-            val runtime = if (effectivePort > 0) {
-                TorRuntime.createBlocking(this, effectivePort)
+            val outcome = if (effectivePort > 0) {
+                TorRuntime.createBlocking(this, effectivePort, recoveryChain, attemptPlan)
             } else {
                 null
             }
             runOnUiThread {
-                if (runtime == null) {
+                if (outcome is TorRuntime.CreateOutcome.Recycle) {
+                    // 1.3.3: the ladder proved this process's
+                    // engine dead and executed its side (forensics
+                    // captured, profile wiped if ordered, statics
+                    // cleared). No failure card — relaunch in a
+                    // fresh process instead (performRecycle).
+                    performRecycle(outcome, effectivePort, socksPort)
+                } else if (outcome !is TorRuntime.CreateOutcome.Ready) {
                     // 1.1.1: stage-true failure, never the old
                     // conflated tor_failed_prefs for every cause.
                     // No live port after the full probe window is
@@ -295,18 +407,39 @@ class TorActivity : ComponentActivity() {
                     // this space with a concrete capture (e.g. the
                     // daemon's own error broadcast), THAT capture
                     // stands — first concrete failure wins.
-                    val detail = when {
+                    val baseDetail = when {
                         failureState.value != null -> failureState.value
                         effectivePort <= 0 -> TorFailureDetail(
                             TorFailureStage.SOCKS_PROBE,
                             "no live SOCKS listener on any candidate port " +
                                 "within 90s (intent extra=$socksPort)",
                         )
+                        // 1.3.3: the createBlocking outcome carries
+                        // its own stage-true detail (the ladder's
+                        // evidence trail rides inside its error);
+                        // lastFailure remains the fallback.
+                        outcome is TorRuntime.CreateOutcome.Failed -> outcome.detail
                         else -> TorRuntime.lastFailure
                             ?: TorFailureDetail(
                                 TorFailureStage.PREFS,
                                 "runtime creation failed without a captured detail",
                             )
+                    }
+                    // 1.3.3: after a recycle, the previous
+                    // process's evidence rides this card too —
+                    // appended to the rendered detail, so the one
+                    // screenshot shows why the first engine died
+                    // AND why the recycled one failed.
+                    val detail = if (
+                        previousRecoveryEvidence.isNotBlank() && baseDetail != null &&
+                        !baseDetail.error.contains(previousRecoveryEvidence)
+                    ) {
+                        baseDetail.copy(
+                            error = baseDetail.error +
+                                "\nPrevious process evidence: $previousRecoveryEvidence",
+                        )
+                    } else {
+                        baseDetail
                     }
                     failureState.value = detail
                     statusState.value = TorStatus.FAILED
@@ -331,17 +464,12 @@ class TorActivity : ComponentActivity() {
         }
     }
 
-    /** Independent SOCKS liveness probe (SB2-02): a real TCP
-     *  connect to the loopback port, 1.5 s cap. */
-    private fun probeSocks(port: Int): Boolean {
-        if (port !in 1..65535) return false
-        return runCatching {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("127.0.0.1", port), 1500)
-                socket.isConnected
-            }
-        }.getOrDefault(false)
-    }
+    /** Independent SOCKS liveness probe (SB2-02): the shared
+     *  SOCKS5 handshake probe (SocksProbe — greet 05 01 00,
+     *  require the exact 05 00 reply), 1.5 s cap. Since 1.3.1
+     *  (audit F-01) this is the same probe the main process
+     *  runs: a bare TCP connect is not evidence of Tor. */
+    private fun probeSocks(port: Int): Boolean = SocksProbe.probe(port)
 
     /** While this space is READY, re-probe the SOCKS port
      *  periodically (SB2-02/A4): if Tor died without a broadcast
@@ -393,8 +521,59 @@ class TorActivity : ComponentActivity() {
         TorSyncFile.write(this, tabsState.value, selectedState.value)
         setResult(
             RESULT_OK,
-            Intent().putExtra(EXTRA_OPEN_CONNECTIONS, openConnectionsRequested),
+            Intent()
+                .putExtra(EXTRA_OPEN_CONNECTIONS, openConnectionsRequested)
+                .putExtra(EXTRA_OPEN_SETTINGS, openSettingsRequested)
+                .putExtra(EXTRA_OPEN_ABOUT, openAboutRequested),
         )
+    }
+
+    /** 1.3.3: performs the recovery ladder's process recycle.
+     *  The engine in THIS :tor process is proven dead and can
+     *  never restart here (one-shot GeckoThread), so the space
+     *  relaunches itself and then kills its own process; Android
+     *  recreates the relaunched activity in a FRESH :tor process
+     *  whose GeckoThread is INITIAL again, carrying the same
+     *  chain (one recycle now spent) and this process's evidence.
+     *
+     *  Exact sequence: latch (at most one recycle attempt per
+     *  instance) -> writeBack() (tabs sync file + result, exactly
+     *  as a normal leave) -> startActivity(relaunch intent:
+     *  effective SOCKS port, chain id, recyclesUsed + 1, evidence,
+     *  FLAG_ACTIVITY_NEW_TASK) -> finish() -> killProcess(myPid).
+     *  Skipped entirely when this instance is destroyed or
+     *  already finishing. Runs on the UI thread (called from the
+     *  setup completion's runOnUiThread). */
+    private fun performRecycle(
+        outcome: TorRuntime.CreateOutcome.Recycle,
+        effectivePort: Int,
+        originalSocksPort: Int,
+    ) {
+        if (recycleAttempted || destroyed || isFinishing) return
+        recycleAttempted = true
+        writeBack()
+        val nextChain = recoveryChain.withRecycleSpent()
+        val relaunch = Intent(this, TorActivity::class.java).apply {
+            putExtra(
+                EXTRA_SOCKS_PORT,
+                if (effectivePort > 0) effectivePort else originalSocksPort,
+            )
+            putExtra(EXTRA_CHAIN_ID, nextChain.chainId)
+            putExtra(EXTRA_RECYCLES_USED, nextChain.recyclesUsed)
+            putExtra(EXTRA_RECOVERY_EVIDENCE, outcome.detail.error)
+            // 1.3.4: the matrix's next plan rides along — the
+            // relaunched process runs exactly the variant the
+            // verdict advanced to (or the same plan after a
+            // corpse clearing).
+            putExtra(EXTRA_VARIANT_PLAN, outcome.nextPlan.encodeIds())
+            putExtra(EXTRA_VARIANT_INDEX, outcome.nextPlan.index)
+            putExtra(EXTRA_PLAN_FROM_WINNER, outcome.nextPlan.fromWinner)
+            putExtra(EXTRA_CORPSE_CLEARED, outcome.nextPlan.corpseCleared)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(relaunch)
+        finish()
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     /** "Tor connections" tapped in this space: hand back to the
@@ -404,6 +583,23 @@ class TorActivity : ComponentActivity() {
      *  main process tray/Settings). */
     private fun openConnections() {
         openConnectionsRequested = true
+        writeBack()
+        finish()
+    }
+
+    /** 1.3.5: Settings / About tapped in this space's toolbar:
+     *  the same hand-back as "Tor connections" — those screens
+     *  live in the main process, so the request flag rides the
+     *  result and the main window opens the screen on return.
+     *  Tor keeps running. FAVORITES never reaches here:
+     *  ChromeLogic.torActionFor keeps it in this space so a tap
+     *  loads through Tor. */
+    private fun openInMain(destination: ToolbarDestination) {
+        when (ChromeLogic.torActionFor(destination)) {
+            TorToolbarAction.OPEN_SETTINGS_IN_MAIN -> openSettingsRequested = true
+            TorToolbarAction.OPEN_ABOUT_IN_MAIN -> openAboutRequested = true
+            TorToolbarAction.OPEN_FAVORITES_IN_SPACE -> return
+        }
         writeBack()
         finish()
     }
@@ -422,6 +618,15 @@ class TorActivity : ComponentActivity() {
     private fun failClosed(reason: String, detail: TorFailureDetail?) {
         runOnUiThread {
             host?.closeAllTabs()
+            // F-05 follow-through (1.3.1 finisher): before the
+            // F-05 fix, closing the sessions here also wiped the
+            // shared Tor context as a side effect of SessionHost's
+            // per-tab wipe. The host no longer wipes the shared
+            // context on any single close (that was the defect),
+            // so the fail-closed wipe is explicit here — Tor
+            // death discards Tor site data, exactly as the
+            // CLEAR_DATA path above does explicitly.
+            TorRuntime.clearContext(SessionContexts.TOR_CONTEXT)
             if (statusState.value != TorStatus.FAILED || failureState.value == null) {
                 failureState.value = detail ?: failureState.value
             }
@@ -535,6 +740,14 @@ class TorActivity : ComponentActivity() {
         }
         if (wasLast) {
             // Last Tor tab: the shared Tor context is wiped.
+            // This explicit wipe OWNS the Tor context's
+            // wipe-on-close (1.3.1, audit F-05): SessionHost no
+            // longer wipes the shared context on ANY Tor tab
+            // close (SessionContexts.wipeContextOnClose is
+            // per-tab contexts only), so closing one of several
+            // Tor tabs keeps the survivors' site data, and this
+            // last-tab wipe is the one the documented rule and
+            // the Settings copy promise.
             TorRuntime.clearContext(SessionContexts.TOR_CONTEXT)
         }
         if (tabsState.value.isEmpty()) {
@@ -558,9 +771,35 @@ class TorActivity : ComponentActivity() {
         var shieldsOpen by remember { mutableStateOf(false) }
         @Suppress("UNUSED_VARIABLE") val tick = shieldsTick.value
 
+        // 1.3.5: the toolbar's destinations in this space
+        // (ChromeLogic.torActionFor pins the split): Favorites
+        // opens the in-space read-only list below; Settings and
+        // About hand back to the main window.
+        var favoritesOpen by remember { mutableStateOf(false) }
+        var favorites by remember { mutableStateOf<List<Bookmark>>(emptyList()) }
+        val onToolbarDestination: (ToolbarDestination) -> Unit = { destination ->
+            when (ChromeLogic.torActionFor(destination)) {
+                TorToolbarAction.OPEN_FAVORITES_IN_SPACE -> {
+                    // The same bookmarks.json the main process
+                    // owns, read fresh at open time and READ-ONLY
+                    // here: favorites are created only from
+                    // normal tabs, and this space never writes
+                    // the file — navigation only.
+                    favorites = runCatching {
+                        BookmarksStore(JsonFile(File(filesDir, "bookmarks.json"))).all
+                    }.getOrDefault(emptyList())
+                    favoritesOpen = true
+                }
+                TorToolbarAction.OPEN_SETTINGS_IN_MAIN,
+                TorToolbarAction.OPEN_ABOUT_IN_MAIN,
+                -> openInMain(destination)
+            }
+        }
+
         BackHandler(enabled = selected?.canGoBack == true) {
             selected?.let { host?.peekSession(it.id)?.goBack() }
         }
+        BackHandler(enabled = favoritesOpen) { favoritesOpen = false }
 
         // 1.2.1 layout fix (device-convicted): this space never
         // established a content color. MaterialTheme alone does
@@ -661,6 +900,10 @@ class TorActivity : ComponentActivity() {
                         shieldsTotal = shields.totalFor(selected.id),
                         reduced = reduced,
                         onShields = { shieldsOpen = true },
+                        onFavorites = {
+                            onToolbarDestination(ChromeLogic.StarDestination)
+                        },
+                        onDestination = onToolbarDestination,
                         onSubmit = { submit(it) },
                         onBack = { host?.peekSession(selected.id)?.goBack() },
                         onForward = { host?.peekSession(selected.id)?.goForward() },
@@ -709,6 +952,20 @@ class TorActivity : ComponentActivity() {
                             Text(stringResource(R.string.tor_close_space))
                         }
                     }
+                    // 1.3.5: the in-space favorites list. Below
+                    // FAILED in precedence — a Tor failure always
+                    // outranks it — and a tap loads in the
+                    // selected Tor tab via load(), which itself
+                    // refuses until READY, so an early tap is a
+                    // no-op, never a clearnet load.
+                    favoritesOpen -> TorFavoritesList(
+                        favorites = favorites,
+                        onBack = { favoritesOpen = false },
+                        onOpen = { url ->
+                            favoritesOpen = false
+                            selected?.let { load(it, url) }
+                        },
+                    )
                     status != TorStatus.READY -> Column(
                         Modifier.fillMaxSize().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -769,6 +1026,22 @@ class TorActivity : ComponentActivity() {
                             color = SentinelMuted,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        // F-07 (1.3.1): the -profile fallback is
+                        // surfaced, not silent — this dialog is
+                        // the Tor space's diagnostics surface (it
+                        // already reports the live extension
+                        // state), so the profile fact rides it,
+                        // shown only once a runtime exists
+                        // (READY) and only when the fallback was
+                        // actually taken.
+                        if (status == TorStatus.READY && !TorRuntime.profileArgumentUsed) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.tor_profile_fallback_note),
+                                color = SentinelMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 },
                 confirmButton = {
@@ -812,12 +1085,135 @@ class TorActivity : ComponentActivity() {
         AndroidView(factory = { geckoView }, modifier = Modifier.fillMaxSize())
     }
 
+    /** 1.3.5: the favorites list INSIDE Tor space — read-only
+     *  rows mirroring the main window's list (title, address,
+     *  folder), with no copy/remove/import controls: favorites
+     *  are managed from normal tabs only, and this surface is
+     *  navigation only. A tap hands the URL to [load] on the
+     *  selected Tor tab, so it travels through Tor.
+     *  1.3.6: the same two tabs as the main window's Favorites
+     *  screen (the shared FavoritesTabRow) — YOURS above, and
+     *  RECOMMENDED carrying the bundled Sentinel links; a tap
+     *  on a recommendation takes the same [load] path, so it
+     *  opens through Tor like everything else in the space. */
+    @Composable
+    private fun TorFavoritesList(
+        favorites: List<Bookmark>,
+        onBack: () -> Unit,
+        onOpen: (String) -> Unit,
+    ) {
+        var tab by remember { mutableStateOf(FavoritesTab.YOURS) }
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.back),
+                    )
+                }
+                Text(
+                    stringResource(R.string.bookmarks_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            }
+            HorizontalDivider()
+            FavoritesTabRow(selected = tab, onSelect = { tab = it })
+            if (tab == FavoritesTab.RECOMMENDED) {
+                Text(
+                    stringResource(R.string.favorites_recommended_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelMuted,
+                    modifier = Modifier.padding(12.dp),
+                )
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                    items(RecommendedLinks.All) { link ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable { onOpen(link.url) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(recommendedTitleRes(link.key)),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    link.url,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SentinelMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            } else if (favorites.isEmpty()) {
+                Text(
+                    stringResource(R.string.bookmarks_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelMuted,
+                    modifier = Modifier.padding(24.dp),
+                )
+            } else {
+                LazyColumn(Modifier.fillMaxSize().padding(12.dp)) {
+                    items(favorites) { favorite ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable { onOpen(favorite.url) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    favorite.title.ifBlank { favorite.url },
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    favorite.url,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SentinelMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (favorite.folder.isNotBlank()) {
+                                    Text(
+                                        stringResource(
+                                            R.string.favorites_in_folder,
+                                            favorite.folder,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SentinelMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun TorAddressBar(
         tab: TabState,
         shieldsTotal: Int,
         reduced: Boolean,
         onShields: () -> Unit,
+        onFavorites: () -> Unit,
+        onDestination: (ToolbarDestination) -> Unit,
         onSubmit: (String) -> Unit,
         onBack: () -> Unit,
         onForward: () -> Unit,
@@ -825,8 +1221,15 @@ class TorActivity : ComponentActivity() {
     ) {
         var addressText by remember(tab.id) { mutableStateOf(tab.url) }
         var editing by remember { mutableStateOf(false) }
+        var menuOpen by remember { mutableStateOf(false) }
         LaunchedEffect(tab.url, editing) { if (!editing) addressText = tab.url }
-        val isHttp = UrlLogic.classify(tab.url) == net.sentinelsafeguard.browserapp.tabs.SchemeClass.INSECURE
+        // F-09 (1.3.1): the HTTP warning is onion-aware — the
+        // pure TorHttpWarning decision. Clearnet http:// through
+        // Tor keeps the "not encrypted end to end" warning
+        // verbatim; http://*.onion gets the onion note instead
+        // (onion transport is encrypted end to end by the
+        // protocol itself, so the old claim was false there).
+        val httpWarning = TorHttpWarning.forUrl(tab.url)
         Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
             // 1.0.1 chrome: the same SentinelOmnibox pill as the
             // main bar. The 1.0.0 Tor bar repeated the starved-
@@ -866,18 +1269,102 @@ class TorActivity : ComponentActivity() {
                             Badge(containerColor = SentinelGreen) { Text(shieldsTotal.toString()) }
                         }
                     }) {
-                        Icon(Icons.Filled.Shield, stringResource(R.string.shields_title))
+                        // 1.3.6 (owner design correction):
+                        // the same emerald shield as the main
+                        // toolbar — OUTLINE at rest, SOLID once
+                        // active on this tab (the badge's own
+                        // condition; ChromeLogic.shieldFaceFor).
+                        Icon(
+                            if (ChromeLogic.shieldFaceFor(shieldsTotal) ==
+                                ShieldFace.SOLID
+                            ) {
+                                Icons.Filled.Shield
+                            } else {
+                                Icons.Outlined.Shield
+                            },
+                            stringResource(R.string.shields_title),
+                            tint = ChromeLogic.ToolbarIconTint,
+                        )
+                    }
+                }
+                // 1.3.5 (owner order): the same toolbar as the
+                // main window — Favorites' own star button beside
+                // the shield, and the 3-dot menu carrying
+                // Favorites / Settings / About.
+                IconButton(onClick = onFavorites) {
+                    Icon(Icons.Filled.Star, stringResource(R.string.menu_bookmarks))
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        // 1.3.6 (owner design correction): the
+                        // 3-dot overflow button renders emerald,
+                        // matching the main toolbar.
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            stringResource(R.string.menu),
+                            tint = ChromeLogic.ToolbarIconTint,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                    ) {
+                        ChromeLogic.OverflowDestinations.forEach { destination ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            when (destination) {
+                                                ToolbarDestination.FAVORITES ->
+                                                    R.string.menu_bookmarks
+                                                ToolbarDestination.SETTINGS ->
+                                                    R.string.menu_settings
+                                                ToolbarDestination.ABOUT ->
+                                                    R.string.menu_about
+                                            },
+                                        ),
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        when (destination) {
+                                            ToolbarDestination.FAVORITES ->
+                                                Icons.Filled.Star
+                                            ToolbarDestination.SETTINGS ->
+                                                Icons.Filled.Settings
+                                            ToolbarDestination.ABOUT ->
+                                                Icons.Filled.Info
+                                        },
+                                        null,
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onDestination(destination)
+                                },
+                            )
+                        }
                     }
                 }
             }
-            if (isHttp) {
+            if (httpWarning != TorHttpWarning.Warning.NONE) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Filled.Warning, null, tint = SentinelAmber, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.tor_http_note), style = MaterialTheme.typography.bodySmall, color = SentinelMuted)
+                    Text(
+                        stringResource(
+                            when (httpWarning) {
+                                TorHttpWarning.Warning.ONION_TRANSPORT_ENCRYPTED ->
+                                    R.string.tor_onion_note
+                                else -> R.string.tor_http_note
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SentinelMuted,
+                    )
                 }
             }
         }
@@ -935,11 +1422,43 @@ class TorActivity : ComponentActivity() {
     companion object {
         const val EXTRA_SOCKS_PORT = "net.sentinelsafeguard.ogrebrowser.TOR_SOCKS_PORT"
 
+        /** 1.3.3 recovery-ladder extras, set only on the recycle
+         *  relaunch (performRecycle): the chain this Tor open
+         *  belongs to, how many recycles it has already spent,
+         *  and the previous process's terminal evidence text. */
+        const val EXTRA_CHAIN_ID = "net.sentinelsafeguard.ogrebrowser.TOR_CHAIN_ID"
+        const val EXTRA_RECYCLES_USED = "net.sentinelsafeguard.ogrebrowser.TOR_RECYCLES_USED"
+        const val EXTRA_RECOVERY_EVIDENCE =
+            "net.sentinelsafeguard.ogrebrowser.TOR_RECOVERY_EVIDENCE"
+
+        /** 1.3.4 configuration-matrix extras, set only on the
+         *  recycle relaunch (performRecycle): the AttemptPlan
+         *  the relaunched process must run — its variant order
+         *  (comma-joined EngineVariant ids), the index it
+         *  attempts, whether the plan is a persisted winner's
+         *  ladder shape, and whether the chain has already
+         *  spent its corpse-clearing recycle. */
+        const val EXTRA_VARIANT_PLAN = "net.sentinelsafeguard.ogrebrowser.TOR_VARIANT_PLAN"
+        const val EXTRA_VARIANT_INDEX = "net.sentinelsafeguard.ogrebrowser.TOR_VARIANT_INDEX"
+        const val EXTRA_PLAN_FROM_WINNER =
+            "net.sentinelsafeguard.ogrebrowser.TOR_PLAN_FROM_WINNER"
+        const val EXTRA_CORPSE_CLEARED =
+            "net.sentinelsafeguard.ogrebrowser.TOR_CORPSE_CLEARED"
+
         /** Result extra (1.1.1): true when the owner left this
          *  space via "Tor connections" and the main window should
          *  open the connections view on return. */
         const val EXTRA_OPEN_CONNECTIONS =
             "net.sentinelsafeguard.ogrebrowser.OPEN_CONNECTIONS"
+
+        /** Result extras (1.3.5): true when the owner left this
+         *  space via the toolbar's Settings / About entries and
+         *  the main window should open that sub-screen on
+         *  return — the EXTRA_OPEN_CONNECTIONS pattern. */
+        const val EXTRA_OPEN_SETTINGS =
+            "net.sentinelsafeguard.ogrebrowser.OPEN_SETTINGS"
+        const val EXTRA_OPEN_ABOUT =
+            "net.sentinelsafeguard.ogrebrowser.OPEN_ABOUT"
 
         /** Broadcast the main process sends when Clear Browsing
          *  Data runs (SB2-03): an open Tor space closes. Sent with

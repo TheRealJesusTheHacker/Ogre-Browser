@@ -11,8 +11,6 @@ import android.os.IBinder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.torproject.jni.TorService
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.concurrent.Executors
 
 // ---------------------------------------------------------------------------
@@ -20,7 +18,8 @@ import java.util.concurrent.Executors
 // library's service (kept alive by TorKeeperService, our
 // foreground service), listens for its STATUS / ERROR broadcasts,
 // binds for getSocksPort()/getInfo() corroboration, and runs the
-// TCP probe half of the readiness rule (TorReadiness — pure).
+// SOCKS5 handshake probe half of the readiness rule (TorReadiness
+// — pure; the probe itself is SocksProbe, shared with :tor).
 //
 // Broadcast facts (javap-verified on tor-android 0.4.7.14):
 // TorService broadcasts ACTION_STATUS
@@ -50,6 +49,17 @@ class TorManager(private val appContext: Context) {
 
     @Volatile
     private var receiverRegistered = false
+
+    /** F-02 (1.3.1): the bindService outcome, captured instead of
+     *  discarded. Without a binder there is no port to probe, so
+     *  a failed bind is half of the "broadcasts arrive but the
+     *  probe can never run" deadlock — the bootstrap deadline's
+     *  failure detail names it. */
+    @Volatile
+    private var bindAttempted = false
+
+    @Volatile
+    private var bindSucceeded = false
 
     private val probeExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "sentinel-tor-probe").apply { isDaemon = true }
@@ -154,14 +164,21 @@ class TorManager(private val appContext: Context) {
             )
             return
         }
-        runCatching {
+        // F-02: the bind result is CAPTURED, not discarded. A
+        // false return or a throw means no binder will ever
+        // deliver a port, so maybeProbe can never run — that
+        // fact feeds the bootstrap deadline's failure detail
+        // below instead of vanishing into a runCatching.
+        bindAttempted = true
+        bindSucceeded = runCatching {
             appContext.bindService(
                 Intent(appContext, TorService::class.java),
                 connection,
                 Context.BIND_AUTO_CREATE,
             )
-        }
+        }.getOrDefault(false)
         scheduleSilenceWatchdog()
+        scheduleBootstrapDeadline()
         // If Tor was already ON (e.g. manager recreated), probe.
         maybeProbe()
     }
@@ -188,6 +205,38 @@ class TorManager(private val appContext: Context) {
                 )
             }
         }, SILENCE_WINDOW_MS)
+    }
+
+    /** F-02 (1.3.1): the OVERALL bootstrap deadline — the shape
+     *  the silence watchdog cannot see. If broadcasts ARE
+     *  arriving (so the 25 s silence watchdog stays disarmed) but
+     *  the probe can never run or never succeeds — classically
+     *  because the bind failed, so no port ever arrives — the
+     *  state would sit at STARTING forever with no failure
+     *  surface. After the deadline (90 s, matching TorActivity's
+     *  probe window) a still-STARTING state fails with the stage
+     *  that fits the evidence: BROADCAST_WAIT when statuses
+     *  arrived but no live SOCKS port could be probed, with the
+     *  bind outcome named in the detail. A state that reached
+     *  READY (or left STARTING any other way) never fires this. */
+    private fun scheduleBootstrapDeadline() {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val now = _state.value
+            if (now.status == TorStatus.STARTING && now.broadcastStatus != null) {
+                apply(
+                    TorEvent.Error(
+                        "Tor did not become ready",
+                        TorFailureDetail(
+                            TorFailureStage.BROADCAST_WAIT,
+                            "broadcasts received (last: ${now.broadcastStatus}) but no live " +
+                                "SOCKS port could be probed within " +
+                                "${BOOTSTRAP_DEADLINE_MS / 1000}s " +
+                                "(bind attempted: $bindAttempted, bind succeeded: $bindSucceeded)",
+                        ),
+                    ),
+                )
+            }
+        }, BOOTSTRAP_DEADLINE_MS)
     }
 
     fun stop() {
@@ -231,18 +280,21 @@ class TorManager(private val appContext: Context) {
          *  library's own 10s control-socket window: a healthy
          *  service broadcasts STARTING effectively immediately. */
         private const val SILENCE_WINDOW_MS = 25_000L
+
+        /** F-02: the overall bootstrap bound — generous vs real
+         *  bootstrap (seconds on a healthy device) and equal to
+         *  the :tor space's own 90 s probe window, so both
+         *  processes give up on the same shape at the same time. */
+        private const val BOOTSTRAP_DEADLINE_MS = 90_000L
     }
 
     private fun maybeProbe() {
         val port = currentSocksPort()
         if (port <= 0) return
         probeExecutor.execute {
-            val ok = runCatching {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress("127.0.0.1", port), 1500)
-                    socket.isConnected
-                }
-            }.getOrDefault(false)
+            // F-01: the shared SOCKS5 handshake probe — a bare
+            // TCP connect is not evidence of Tor (see SocksProbe).
+            val ok = SocksProbe.probe(port)
             val was = _state.value
             val now = TorReadiness.reduce(was, TorEvent.ProbeResult(ok, port))
             _state.value = now
