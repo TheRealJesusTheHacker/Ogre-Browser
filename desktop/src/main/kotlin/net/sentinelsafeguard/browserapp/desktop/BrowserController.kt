@@ -20,6 +20,7 @@ import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
 import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.engine.CefHostEvents
+import net.sentinelsafeguard.browserapp.engine.CosmeticCounts
 import net.sentinelsafeguard.browserapp.engine.EngineConfig
 import net.sentinelsafeguard.browserapp.engine.ShortcutAction
 import net.sentinelsafeguard.browserapp.tabs.NavTarget
@@ -90,6 +91,10 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
 
     val tabStore = TabStore()
     val shields = ShieldCounts()
+    /** Elements hidden by cosmetic filtering on the current page
+     *  (1.5.0) — a separate figure from [shields]; see
+     *  CosmeticCounts for why the two never mix. */
+    val cosmetic = CosmeticCounts()
 
     /** The tab session file (1.3.0, parity item 5): the desktop
      *  twin of the phone's filesDir/tab-session.json, living with
@@ -327,6 +332,7 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         val closing = tabStore.tabs.firstOrNull { it.id == id }
         host.closeBrowser(id)
         shields.forgetTab(id)
+        cosmetic.forgetTab(id)
         tabUi.remove(id)
         pendingLoads.remove(id)
         tabStore.close(id)
@@ -346,6 +352,7 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         closing.forEach {
             host.closeBrowser(it.id)
             shields.forgetTab(it.id)
+            cosmetic.forgetTab(it.id)
             tabUi.remove(it.id)
         }
         if (closing.any { it.kind == TabKind.TOR }) {
@@ -638,6 +645,12 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         } else {
             uiFor(tab.id).protectionOverride = on
         }
+        // Cosmetic filtering follows the same switch (1.5.0):
+        // apply it to the live page now that the new state is
+        // recorded. (A Tor tab has no browser in this process —
+        // the call is a no-op there; the Tor window's own
+        // controller drives its host.)
+        host.setCosmeticEnabled(tab.id, on)
         bump()
     }
 
@@ -896,6 +909,7 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         onEdt {
             uiFor(tabId).error = null
             shields.reset(tabId)
+            cosmetic.reset(tabId)
             bump()
         }
     }
@@ -954,6 +968,11 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
 
     override fun onRequestBlocked(tabId: String, category: Int) {
         shields.onBlocked(tabId, category)
+        bump()
+    }
+
+    override fun onCosmeticHidden(tabId: String, count: Int) {
+        cosmetic.set(tabId, count)
         bump()
     }
 

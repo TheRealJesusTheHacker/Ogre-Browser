@@ -59,6 +59,7 @@ import net.sentinelsafeguard.browserapp.desktop.BrowserController
 import net.sentinelsafeguard.browserapp.desktop.Panel
 import net.sentinelsafeguard.browserapp.desktop.Strings
 import net.sentinelsafeguard.browserapp.engine.Blocklist
+import net.sentinelsafeguard.browserapp.engine.CosmeticRules
 import net.sentinelsafeguard.browserapp.engine.FilterRules
 import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tabs.TabState
@@ -212,6 +213,21 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
             Text(cryptomining.toString(), style = MaterialTheme.typography.bodyMedium)
         }
     }
+    // Cosmetic filtering (1.5.0): elements hidden or removed in
+    // the page, counted by the page itself — a SEPARATE figure
+    // from the blocked-request total above, shown only when the
+    // engine has actually hidden something on this tab.
+    val cosmeticHidden = controller.cosmetic.forTab(tab.id)
+    if (cosmeticHidden > 0) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                Strings.get("dt_shields_category_cosmetic"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(cosmeticHidden.toString(), style = MaterialTheme.typography.bodyMedium)
+        }
+        NoteText(Strings.get("dt_shields_cosmetic_note"))
+    }
     NoteText(Strings.get("shields_counts_note"))
     HorizontalDivider()
     Row(
@@ -245,7 +261,7 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
         )
     }
     HorizontalDivider()
-    NoteText(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size), "%,d".format(FilterRules.ruleCount)))
+    NoteText(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size), "%,d".format(FilterRules.ruleCount), "%,d".format(CosmeticRules.totalCompiledRows)))
     NoteText(Strings.get("dt_cookies_note"))
     NoteText(Strings.get("dt_https_note"))
 }
@@ -754,14 +770,14 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.4.0"),
+            Strings.fmt("dt_about_version", "1.5.0"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )
     }
     Spacer(Modifier.height(8.dp))
     AboutRow(Strings.fmt("dt_about_engine", "152.0.7977.83", "152.0.6"))
-    AboutRow(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size), "%,d".format(FilterRules.ruleCount)))
+    AboutRow(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size), "%,d".format(FilterRules.ruleCount), "%,d".format(CosmeticRules.totalCompiledRows)))
     AboutRow(Strings.get("dt_about_no_etp"))
     AboutRow(Strings.get("dt_about_find_count"))
     AboutRow(Strings.get("dt_about_no_background_media"))

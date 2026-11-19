@@ -18,6 +18,7 @@ import net.sentinelsafeguard.browserapp.desktop.DataDirs
 import net.sentinelsafeguard.browserapp.desktop.DesktopSettings
 import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.engine.CefHostEvents
+import net.sentinelsafeguard.browserapp.engine.CosmeticCounts
 import net.sentinelsafeguard.browserapp.engine.EngineConfig
 import net.sentinelsafeguard.browserapp.engine.ShortcutAction
 import net.sentinelsafeguard.browserapp.tabs.NavTarget
@@ -122,6 +123,9 @@ class TorWindowController(
 
     val tabStore = TabStore()
     val shields = ShieldCounts()
+    /** Elements hidden by cosmetic filtering on the current page
+     *  (1.5.0) — separate from [shields]; see CosmeticCounts. */
+    val cosmetic = CosmeticCounts()
 
     val host = CefHost(EngineConfig.torChild(dirs, socksPort), this)
 
@@ -271,6 +275,7 @@ class TorWindowController(
     fun closeTab(tabId: String) {
         host.closeBrowser(tabId)
         shields.forgetTab(tabId)
+        cosmetic.forgetTab(tabId)
         tabUi.remove(tabId)
         childCreated.remove(tabId)
         tabStore.close(tabId)
@@ -370,6 +375,8 @@ class TorWindowController(
     fun setProtection(tab: TabState, on: Boolean) {
         // Session-only: Tor space never writes the per-site store.
         uiFor(tab.id).protectionOverride = on
+        // Cosmetic filtering follows the same switch (1.5.0).
+        host.setCosmeticEnabled(tab.id, on)
         bump()
     }
 
@@ -498,6 +505,7 @@ class TorWindowController(
             closing.forEach { id ->
                 host.closeBrowser(id)
                 shields.forgetTab(id)
+                cosmetic.forgetTab(id)
                 tabUi.remove(id)
             }
             tabStore.importTorTabs(merged, selection)
@@ -657,6 +665,7 @@ class TorWindowController(
         onEdt {
             uiFor(tabId).error = null
             shields.reset(tabId)
+            cosmetic.reset(tabId)
             bump()
         }
     }
@@ -681,6 +690,11 @@ class TorWindowController(
 
     override fun onRequestBlocked(tabId: String, category: Int) {
         shields.onBlocked(tabId, category)
+        bump()
+    }
+
+    override fun onCosmeticHidden(tabId: String, count: Int) {
+        cosmetic.set(tabId, count)
         bump()
     }
 

@@ -557,6 +557,23 @@ private fun TorShieldsPanel(controller: TorWindowController, tab: TabState) {
             Strings.fmt("shields_blocked_total", controller.shields.totalFor(tab.id)),
             style = MaterialTheme.typography.headlineMedium,
         )
+        // Cosmetic filtering (1.5.0): hidden page elements, a
+        // separate figure from blocked requests (see Panels).
+        val cosmeticHidden = controller.cosmetic.forTab(tab.id)
+        if (cosmeticHidden > 0) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    Strings.get("dt_shields_category_cosmetic"),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(cosmeticHidden.toString(), style = MaterialTheme.typography.bodyMedium)
+            }
+            Text(
+                Strings.get("dt_shields_cosmetic_note"),
+                style = MaterialTheme.typography.bodySmall,
+                color = SentinelMuted,
+            )
+        }
         Text(
             Strings.get("shields_counts_note"),
             style = MaterialTheme.typography.bodySmall,

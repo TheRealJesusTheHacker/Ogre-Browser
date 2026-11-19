@@ -1,0 +1,1267 @@
+# Ogre Browser Desktop — cosmetic rules (generated, do not edit by hand)
+# Generator: desktop/tools/generate_cosmetic.py — sources: the filter lists
+# bundled with the Android edition's uBlock Origin 1.76.0.
+# host<TAB>selector<TAB>declarations
+*	iframe[id][height^="  "]	visibility: hidden !important;
+101soundboards.com	[id^="rewarded_ad_"]:not(#rewarded_ad_blocker)	display: block !important; visibility: visible !important;
+1apple.xyz	#wpsafe-generate, #wpsafe-link	display: block !important;
+1cloudfile.com	.advert-wrapper	clip-path: circle(0) !important;
+247sports.com	.nav-bar	top:0px !important
+247sports.com	body:not(.skybox-loaded) .topnav	margin-top:0px !important
+360haven.com	#pageWrapper	display: initial !important;
+4j.com	body	overflow: auto !important;
+5ggyan.com	button	display: inline-block !important
+5movies.*	#content-embed	display: block!important
+6abc.com	.nav.sticky	top: 0px !important;
+6abc.com	.nav.sticky	top:0px;
+7vibelife.com	#continue-show	display: block !important; margin-top: 20%! important;
+7vibelife.com	body	color: transparent !important; font-size: 0 !important;
+9gag.com	#top-navb	top: 0 !important;
+abc11.com	.nav.sticky	top: 0px !important;
+abc11.com	.nav.sticky	top:0px;
+abc13.com	.nav.sticky	top: 0px !important;
+abc13.com	.nav.sticky	top:0px;
+abc30.com	.nav.sticky	top: 0px !important;
+abc30.com	.nav.sticky	top:0px;
+abc7.com	.nav.sticky	top: 0px !important;
+abc7.com	.nav.sticky	top:0px;
+abc7chicago.com	.nav.sticky	top: 0px !important;
+abc7chicago.com	.nav.sticky	top:0px;
+abc7news.com	.nav.sticky	top: 0px !important;
+abc7news.com	.nav.sticky	top:0px;
+abc7ny.com	.nav.sticky	top: 0px !important;
+abc7ny.com	.nav.sticky	top:0px;
+abcnews.com	.navigation--has-subnav	top: 0 !important;
+abcnews.com	.navigation--has-subnav	top:0;
+abcnews.go.com	.navigation--has-subnav	top: 0 !important;
+abcnews.go.com	.navigation--has-subnav	top:0;
+abcotvs.net	.nav.sticky	top: 0px !important;
+abcotvs.net	.nav.sticky	top:0px;
+abcya.com	#abcya-game-iframe	opacity: 1 !important; visibility: visible !important;
+abczdrowie.pl	body	overflow: auto !important;
+abczdrowie.pl	body > [class]	filter: none !important;
+abczdrowie.pl	body > [id]	filter: none !important;
+abczdrowie.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+abeautifuldominion.com	html	visibility: visible !important;
+ac-illust.com	body.modal-open *	filter: none!important;
+adcrypto.net	#wpsafe-link	display: block !important;
+addictinggames.com	.add-bx	height: 0px !important; min-height: 0px !important;
+additudemag.com	body:not(.home) #content	margin-top: 13px !important;
+admediaflex.com	#wpsafe-link	display: block !important;
+adseek.site	#primary	display: block !important;
+adsy.pw	#targetdiv, #containerr	display: block !important;
+adsy.pw	div[id][style="display: none;"]	display: block !important;
+adtival.network	.max-w-screen-lg	max-width: initial! Important;
+adtival.network	.min-h-screen	min-height: initial! Important;
+adultcomixxx.com	#skip	display: block !important;
+aduzz.com	#wpsafe-link	display: block !important;
+advertiserandtimes.co.uk	body	overflow: auto !important;
+advupdates.com	#wpsafelinkhuman, #wpsafe-link	display: block !important;
+adzz.in	button#getlink, button#gotolink	display: block !important;
+agar.io	html	--bottom-banner-height: 0 !important;
+akcartoons.in	#tp982, #btn6	display: block !important;
+allani.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+allgamesejogos.*	[id="colunas"]	display: block !important;
+alliptvlinks.com	body	overflow: auto !important
+alltransistors.com	#reklama	display: block !important;
+alrakoba.net	.adsbygoogle	position:absolute !important;left:-3000px !important
+aman-dn.blogspot.com	body	overflow: auto !important;
+amanguides.com	#wpsafe-link	display: block !important;
+anikore.jp	html[class^="loading"]	visibility: visible !important;
+animationxpress.com	body.fa-has-footer	padding-bottom: 0 !important;
+animationxpress.com	body.fa-has-header	padding-top: 0 !important;
+apk-gamers.com	#skip	display: block !important;
+apkandroidhub.in	#wpsafe-generate	display: block !important;
+apkandroidhub.in	#wpsafe-link	display: block !important;
+apkandroidhub.in	.g-recaptcha	margin-top:60px !important
+apkmaven.*	#download_link	display: block !important;
+apkmaven.*	#wpsafe-generate, #wpsafe-link	display: block !important;
+apkmirror.com	.gooWidget	opacity: 0 !important; visibility: collapse !important;
+apkmirror.com	.google-ad-leaderboard	opacity: 0 !important;
+apkmirror.com	[id^="adtester-container"]	position: absolute !important;
+apkmodhub.in	.show_download_links	display: block !important
+app.koinly.io	.login-page	-webkit-animation: none !important
+app.scope.gg	a[href^="https://skinrave.gg/rewards?"]	height: 0px !important; margin-bottom: 0px !important;
+appkamods.com	#tp98, #btn6	display: block !important;
+appsbull.com	#tristana, #_append, #myDiv	display: block !important;
+appvn.com	#info	display: block !important
+arkadium.com	div[class^="Ad-adContainer"]	min-height:1px!important;min-width:1px!important;
+arrowos.net	body	visibility:visible !important
+ashemaletube.com	#site-wrapper	padding-top: 0 !important;
+askpaccosi.com	#wpsafe-generate, #wpsafe-link	display: block !important
+aternos.org	.ad-dfp	min-height: 0.1485mm !important; height: 0.1485mm !important;
+aternos.org	.header-center	margin-top:-5000px !important;
+aternos.org	.sidebar	width: 1.745px !important; padding: 1px !important
+atglinks.com	.alert-danger	color: initial !important; font-size: initial !important;
+atglinks.com	.btn-captcha	display: flex !important; justify-content: center !important; margin: 10px auto !important;
+atglinks.com	.captcha-page, .banner-page	color: transparent !important; font-size: 0 !important;
+atozmath.com	.adsbyvli	opacity: 0 !important; pointer-events: none !important;
+autoblog.com	#ymm-sub-nav	top:0px !important
+autocentrum.pl	body	overflow: auto !important;
+autocentrum.pl	body > [class]	filter: none !important;
+autocentrum.pl	body > [id]	filter: none !important;
+autokrata.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+autokult.pl	body	overflow: auto !important;
+autokult.pl	body > [class]	filter: none !important;
+autokult.pl	body > [id]	filter: none !important;
+autokult.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+avnsgames.com	#go_d2[action]	display: inline-block !important;
+azrom.net	.lm-hide	display: block !important;
+bangpremier.com	#my-content	display: block !important;
+bankbazaar.com	.modal-open	overflow: auto !important; padding-right: 0 !important;
+bantenexis.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+bartendingexpert.com	#yuidea-snp	display: block !important;
+battleroyal.online	#link1s-snp	display: block !important;
+beaumontenterprise.com	body	overflow: auto !important;
+beautypackaging.com	body	overflow: auto !important;
+beckershospitalreview.com	html,body	overflow: auto !important
+beermoneyforum.com	.samBackground	background-image:none !important
+beermoneyforum.com	body	overflow: auto !important
+begadistrictnews.com.au	.subscribe-article .subscribe-truncate	max-height:unset!important;order:unset!important;
+begadistrictnews.com.au	.subscribe-article .subscribe-truncate::before	background:none!important;
+begadistrictnews.com.au	.subscribe-article .subscriber-hider	display:block!important
+bemestarglobal.*	[id="colunas"]	display: block !important;
+benchmark.pl	body	overflow: auto !important;
+benchmark.pl	body > [class]	filter: none !important;
+benchmark.pl	body > [id]	filter: none !important;
+bendigoadvertiser.com.au	.subscribe-article .subscribe-truncate	max-height:unset!important;order:unset!important;
+bendigoadvertiser.com.au	.subscribe-article .subscribe-truncate::before	background:none!important;
+bendigoadvertiser.com.au	.subscribe-article .subscriber-hider	display:block!important
+benzinga.com	.cUDaEv	margin-top:162px !important;
+benzinga.com	.gZyLpV .mobile-header	margin-top:0 !important;
+benzinga.com	.iOxiqE .mobile-header	margin-top:0 !important;
+bettycrocker.com	.adhesiveHeaderAdFixed header:matches-media((min-width: 1000px))	top: 0 !important;
+beverfood.com	.sito	margin-top: 0 !important;
+beverfood.com	body	background-image: unset !important;
+bg-gledai.video	[id="noob-detection-bait"]	display:block!important;height:1px!important;width:1px!important;visibility:visible!important
+bigbtc.win	#main, #ielement, #mainnew	display: block !important;
+bigrapidsnews.com	body	overflow: auto !important;
+bild.de	.main-nav .utilities > li	margin-left:-0.5px !important
+bing.com	.b_ad	position: absolute !important; top: -9999px !important;
+bing.com	.b_adLastChild	position: absolute !important; top: -9999px !important;
+bing.com	.pa_sb	position: absolute !important; top: -9999px !important;
+birminghammail.co.uk	.sticky ~ header	top: 0 !important;
+birminghammail.co.uk	.sticky ~ header	top:0;
+bishopsstortfordindependent.co.uk	[class*="MPU"]	height: 1px !important
+bishopsstortfordindependent.co.uk	[id*="mpu"]	height: 1px !important
+bitchesgirls.com	.item	height: auto !important;
+bitchesgirls.com	.item > .post	height: auto !important;
+bitchute.com	body	overflow: auto !important
+bitcrypto.info	#wpsafe-link	display: block !important;
+bitdefender.com	body[style="opacity: 0;"]	opacity: 1 !important;
+bitzite.com	.buttondownload	display: block !important;
+bitzite.com	.buttonnya	display: block !important;
+biztok.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+blick.ch	.fKZLNI	width:120% !important
+blog.disheye.com	#gourl	display: block !important;
+blog.nationapk.com	#wpsafe-link	display: block !important;
+blog.workedbd.com	#top_nav, .rd_btn, .soractrl	display: block !important;
+bloggingguidance.com	#wpsafe-snp1	display: block !important
+bookriot.com	#top_fold[style="display:flex !important;"]	min-height: 0px !important; transition: all 0s ease 0s !important;
+boundingintocomics.com	.header	top: 0px !important;
+boundingintocomics.com	h1	margin-top:20px !important;
+boundingintocomics.com	main[role="main"]	margin-top:30px !important;
+boyfriendtv.com	#b-page-frame	padding-top:0;
+boyfriendtv.com	#b-page-frame	pointer-events:none;
+boyfriendtv.com	#b-page-frame > *	pointer-events:auto;
+boyfriendtv.com	body	cursor:default;
+br0wsers.com	#show_ag	display:block !important
+breednet.com.au	body	overflow: auto !important
+brisbanetimes.com.au	._2gSkZ	height: 150px !important;
+brisbanetimes.com.au	header	top: 0 !important
+bristolpost.co.uk	.sticky ~ header	top: 0 !important;
+bristolpost.co.uk	.sticky ~ header	top:0;
+britannica.com	#game	height: 100% !important;
+btcbitco.in	div.text-center[id]	height: 100px !important;
+btcbitco.in	html, body	overflow: auto !important;
+btv.bg	div[id^="leading_video_player_autoplay_"][id$="_main_wrapper"]	display: block !important;
+btvnovinite.bg	div[id^="leading_video_player_autoplay_"][id$="_main_wrapper"]	display: block !important;
+btvsport.bg	div[id^="leading_video_player_autoplay_"][id$="_main_wrapper"]	display: block !important;
+bus-location.1507t.xyz	div[id]:empty	height: 1px !important; width 1px !important; position: fixed !important; z-index: 2147483647 !important;
+bus-location.1507t.xyz	div[id]:has(> script[src^="https://adm.shinobi.jp"])	height: 1px !important; width 1px !important; position: fixed !important; z-index: 2147483647 !important;
+businessinsider.de	.slideshow__desktop-ad	max-height:20px
+businesstimes.com.sg	html	overflow-y: auto !important;
+businesstoday.in	#story-maincontent	display: block !important
+businesstoday.in	#zedoads1	height: 1px !important
+businesstoday.in	#zedoads2	height: 1px !important
+businesstoday.in	#zedotopnavads	height: 1px !important
+businesstoday.in	#zedotopnavads1	height: 1px !important
+calculator-online.net	.related_box:has(.adds)	height: 1px !important;
+cambridgeindependent.co.uk	[class*="MPU"]	height: 1px !important
+cambridgeindependent.co.uk	[id*="mpu"]	height: 1px !important
+camdigest.com	#wpsafe-link, #section2	display: block !important;
+canal1.com.co	.sticky.top-14	position: relative !important; top: 0rem !important
+carbonite.co.za	body	overflow: auto !important;
+carbuzz.com	.cb-comments__create-form	margin-top: 30px !important;
+carbuzz.com	.cb-post-block-images-swiper .cb-post-block__comments	margin-bottom: 0 !important; top: -97px !important;
+carbuzz.com	.cb-post-block-images-swiper .cb-post-block__comments .collapseable-comments__collapse	margin-bottom: 0px !important;
+carbuzz.com	.cb-post-block-images-swiper .collapseable-comments__collapseable	margin-bottom: -80px !important;
+carbuzz.com	.cb-post-block__comments	padding-bottom: 0 !important;
+carrnissan.com	#page	min-height: initial !important;
+carrnissan.com	#tp-snp2	display: block !important
+cbssports.com	.Skybox--minHeight, .Skybox--minHeightBoth	--global-nav-v2-offset: 0px !important;
+cdn.gledaitv.*	[id="noob-detection-bait"]	display:block!important;height:1px!important;width:1px!important;visibility:visible!important
+cdrab.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+cdrab.com	#wpsafe-link	display: block !important;
+celebjihad.com	.theme_article.sidebar_increase	height:0px !important
+cempakajaya.com	html, body	overflow: auto !important;
+cg-gamespc.net	#notiene	display:block !important
+cg-gamespc.net	.header__nav-link	line-height:unset !important
+chan.sankakucomplex.com	body.no-scroll	overflow: auto !important; position: static !important; width: unset !important;
+chess.com	.game-over-ad-legacy-component	height: 0 !important
+chess.com	body.board-layout.with-und	margin-right:0px!important
+chess.com	body.with-und	--adWidth: 0rem !important;
+chinhnhacoban.com	[id^="wpsafe-generate"], #continue	display: block !important;
+chip.de	.FC__Container.min-height-250px-mu	max-height: 0.1px !important; height: 0.1px !important; min-height: 0px !important;
+chip.de	:root	--topbanner-height-min:unset!important;--topbanner-height-max:unset!important;
+chrysler-club.net	#obalovydiv	display: block !important;
+cimanow.cc	[href*="blockID"]	clip-path: circle(0) !important;
+citynews.ca	body	padding-top:0px !important
+civitai.com	div[id][class^="mantine-"].flex.relative.box-content	min-height: 0px !important; visibility: collapse !important; padding: 0px !important;
+civitai.green	div[id][class^="mantine-"].flex.relative.box-content	min-height: 0px !important; visibility: collapse !important; padding: 0px !important;
+civitai.red	div[id][class^="mantine-"].flex.relative.box-content	min-height: 0px !important; visibility: collapse !important; padding: 0px !important;
+cjr.org	html[style="overflow: hidden;"]	overflow: auto !important;
+classicoder.com	#wpsafe-link	display: block !important;
+cloubix.com	*	font-family: none! important;
+cloubix.com	.dl1-main	margin-left: 50px ! important;
+club386.com	body	background-image: unset !important; cursor: auto !important;
+cnn.com	.ad-slot-header__wrapper	display: none !important; top: 0 !important
+cnn.com	.header__wrapper-outer	min-height: unset !important;
+coatingsworld.com	body	overflow: auto !important;
+coin-free.com	#wpsafe-generate, #wpsafe-link	display: block !important
+coinpaper.com	body	margin-top: 0 !important;
+coinseidon.com	#wpsafelinkhuman, #wpsafe-link	display: block !important;
+colonist.io	.adsbyvli	height: 1px !important; opacity: 0 !important; pointer-events: none !important;
+comicbook.com	body > header	top:0 !important
+comicbook.com	body.pcm-public	margin-top: 84px !important;
+comicxxx.eu	*	filter: none !important
+comidacaseira.me	#colunas	display: block !important;
+commands.gg	body	background-image:none !important
+compucalitv.com	.onp-sl-content	display: block !important;
+contractpharma.com	body	overflow: auto !important;
+cookpad.com	body	overflow:auto !important
+coonba.com	#wpsafe-link	display: block !important;
+courselinkfree.us	#top_nav, .rd_btn, .soractrl	display: block !important;
+crackllc.com	.onp-sl-content	display: block !important;
+crizyman.online	#content_wrapper	font-size: 0rem !important;
+crypto4yu.com	div.text-center[id]	height: 100px !important;
+crypto4yu.com	html, body	overflow: auto !important;
+cryptofaucet.club	#claimform	display:block !important
+cryptofun.space	#main, #ielement, #mainnew	display: block !important;
+cryptogully.com	#notarobot, #rtg-snp2, #tp-snp2, #rtg-snp21	display: block !important;
+ctinsider.com	body	overflow: auto !important;
+ctpost.com	body	overflow: auto !important;
+currentrecruitment.com	#hometimerstartbtn, #hometimer, #yuidea-btmbtn, #btn6	display: block !important;
+curs-germana.com	.pum-open-overlay	overflow: auto !important;
+cyberchef.org	#workspace-wrapper > [id][style*="height"]	height: 100% !important
+cybercityhelp.in	#tp982, #btn6	display: block !important;
+cybernews.com	body	overflow: auto !important;
+cyberstumble.com	.td-animation-stack-type0-1	opacity:1 !important
+dads-banging-teens.com	#dclm-blur	filter: none !important
+dailydot.com	.article-ad__top	min-height:0px !important
+dailydot.com	.dd-nav-global	top: 0 !important; transform: none !important;
+dailynew.online	#wpsafe-generate, #wpsafe-link	display: block !important
+dailyrecord.co.uk	.sticky ~ header	top: 0 !important;
+dailyrecord.co.uk	.sticky ~ header	top:0;
+dailystar.co.uk	[data-testid="commercial-above-header-box-1"]	remove:true;
+darientimes.com	body	overflow: auto !important;
+datacheap.io	#wpsafe-link	display: block !important;
+datanodes.to	.bg-white\/50.border.p-8	visibility:hidden !important;
+datavaults.co	#original	display: block !important;
+decathlon.in	body	opacity: 1 !important;
+decompiler.com	#artifactFileContent	display:block !important;white-space: pre !important
+decompiler.com	img[src*="media.ethicalads.io"]	width:240px !important;
+decrypt.day	[style*="border"]:not(.checker):is([id="aswift_0_host"], [id="aswift_1_host"], [id="aswift_2_host"], [id="aswift_3_host"], [id="aswift_4_host"], [id="aswift_5_host"])	opacity: 0 !important; pointer-events: none !important;
+deliciousmagazine.pl	body	overflow: auto !important;
+deliciousmagazine.pl	body > [class]	filter: none !important;
+deliciousmagazine.pl	body > [id]	filter: none !important;
+designmodo.com	.onp-sl-content	display: block !important;
+dexterclearance.com	.adsbygoogle	max-height: 1px !important;
+digg.com	.desktop-wrapper.has-header-banner.mt-32	margin-top: 8rem !important;
+digg.com	.single-story > header	margin-top: 40px !important
+digilibraries.com	.adsbygoogle	height: 0px !important; visibility: collapse;
+discussingfilm.net	html	overflow: auto !important;
+dissexpress.co.uk	[class*="MPU"]	height: 1px !important
+dissexpress.co.uk	[id*="mpu"]	height: 1px !important
+distrowatch.com	.TablesTitle > div:not([style="padding"])	width: 100% !important;
+distrowatch.com	.TablesTitle > div:not([style="padding"])	width:100%;
+diudemy.com	#tristana, #_append, #myDiv	display: block !important;
+djpunjab2.in	#wpsafe-link	display:block !important;
+dktechnicalmate.com	#download_link	display: block !important;
+dmzj.com	body	overflow: auto !important;
+dobreprogramy.pl	body	overflow: auto !important;
+dobreprogramy.pl	body > [class]	filter: none !important;
+dobreprogramy.pl	body > [id]	filter: none !important;
+dogdrip.net	html[lang="ko"] [id^="img_"][style]:has(iframe[frameborder="0"][style])	clip-path: circle(0) !important;
+dogdrip.net	ins.adsbygoogle	height: 1px !important; visibility: hidden !important;
+domaha.tv	a.dl-stub:not([href])	cursor: pointer !important;
+download.megaup.net	a:has(img[src*="/download"])	width: 300px !important; height: 300px !important; display: block !important;
+download.megaup.net	a[href][target="_blank"],[src^="//ad.a-ads.com/"]	visibility:hidden !important
+dragontea.ink	body > div[style]:not([id])	position: static !important; background-color: rgba(0, 0, 0, 0) !important
+dragontea.ink	html, body	overflow: visible !important;
+dreamcheeky.com	#link1s-snp	display:block!important
+drinkspartner.com	#bottomButton	display: block !important
+drop.carbikenation.com	#go_d2	display: inline-block !important;
+dropgalaxy.*	iframe[id^="google_ads_iframe_/"], div[id^="adm-container-"]	clip-path: circle(0) !important;
+drphil.com	.adBanner	height:1px !important
+drstevenlin.com	html	overflow: auto !important;
+duden.de	body	margin-top: 0px !important;
+dulichkhanhhoa.net	#wpsafe-generate	display: block !important;
+dulichkhanhhoa.net	#wpsafe-link	display: block !important;
+duplichecker.com	.icon_animation samp	animation: none !important;
+dvm360.com	.site-wrapper	opacity:1!important;visibility:visible!important
+dvm360.com	body	overflow:auto!important
+dzieci.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+e-begin.jp	.inviewSection:not(.is-show)	transform: translateY(0) !important; opacity: 1 !important;
+easygo.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+easyworldbusiness.com	#tie-wrapper	min-height:initial! important;
+easyworldbusiness.com	#yuidea-snp	display: block !important;
+echirurgia.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+editor.plantuml.com	body	margin:0 !important
+editor.plantuml.com	body>#external_container	height:100% !important
+efukt.com	.efi_enabled	overflow: auto !important; height: auto !important; width: auto !important; position: static !important;
+elecdiags.com	body	overflow: auto !important
+elektroda.pl	.ad-resize.container	padding:0 !important
+elmundo.es	.disabled-vscroll	overflow: auto !important; position: initial !important;
+eloshapes.com	header.elevation-3	top: 0px !important;
+eltiempo.es	body	overflow: auto !important;
+emojipedia.org	.min-h-\[184px\]	min-height: 0 !important;
+emojipedia.org	div[class^="Tabs_tabs__"]	top: 0 !important;
+encurtads.net	#wpsafe-link	display: block !important;
+ensuretips.com	#getnewlink, .wp2continuelink, .getmylink	display: block !important;
+eschenker.dbschenker.com	[style*="pointer-events"]	pointer-events:auto !important
+estudyme.com	ins.adsbygoogle	height: 1px !important;
+euronews.com	#o-site-hr__leaderboard-wallpaper.u-show-for-xlarge	remove:true;
+europix.top	a[href][target^="_blank"]	pointer-events:none!important
+exactpay.online	form > div	display: flex !important;
+examiner.com.au	.subscribe-truncate	order:0!important;max-height:inherit!important
+examiner.com.au	.subscribe-truncate::before	background:none!important
+examiner.com.au	.subscriber-hider	display:inherit!important
+expressnews.com	body	overflow: auto !important;
+ezeviral.com	#wpsafe-generate, #wpsafe-link	display: block !important
+facebook.com	div[aria-posinset]:has(a[aria-label="広告"])	height: 0 !important; overflow: hidden !important;
+facebookwkhpilnemxj7asaniu7vnjjbiltxjqhye3mhbshg7kx5tfyd.onion	div[aria-posinset]:has(a[aria-label="広告"])	height: 0 !important; overflow: hidden !important;
+falatron.com	*	filter: none !important
+fandom.com	#bodyContent	width:100% !important
+fansonlinehub.com	body	overflow: auto !important;
+fapeza.com	.azz_div	height: unset !important;
+faroutmagazine.co.uk	.header	margin-top: 0px !important;
+fawzy.xyz	#content_wrapper	font-size: 0rem !important;
+fenlandcitizen.co.uk	[class*="MPU"]	height: 1px !important
+fenlandcitizen.co.uk	[id*="mpu"]	height: 1px !important
+ff14angler.com	#main > ins.adsbygoogle	position: absolute !important; left: -4000px !important;
+ff14angler.com	#sidebar > ins.adsbygoogle	position: absolute !important; left: -4000px !important;
+ff14angler.com	.side_banner	position: absolute !important; left: -4000px !important;
+ff14angler.com	ins.adsbygoogle-noablate	position: absolute !important; left: -4000px !important;
+fiches-auto.fr	.adsbygoogle	visibility: collapse !important
+fidlarmusic.com	#link1s-snp	display:block!important
+filerox.com	body	overflow: auto !important; position: initial !important;
+fileroy.com	main.fr-download-main	display:block !important
+filesq.net	.download-button	display: block !important;
+filesupload.in	#wpsafe-link	display: block !important;
+filext.com	#b3c	height: 0 !important;
+filmizle.*	body	background-image: unset !important;
+filmizleplus.*	body	background-image: unset !important;
+filmizletv.*	body	background-image: unset !important;
+filmizletv.*	body.pageskin	margin-top: 0px !important;
+filmypoints.in	#btn11	display: block !important;
+financacerta.com	#wpsafe-link	display: block !important;
+financemonk.net	iframe[id^="google_ads_iframe_/"], div[id^="adm-container-"]	clip-path: circle(0) !important;
+financewada.com	.no_display	display: block!important; opacity: 1!important
+fitnessholic.net	#btn11, #tp-snp2, #rtg, #btn6, #wpsafe-snp, #wpsafe-generate	display: block !important;
+flickr.com	.fluid-magic-subnav-view.desktop-nav-ad .fluid-subnav.fixed, .fluid-magic-subnav-view.mobile-nav-ad .fluid-subnav.fixed	top: 0 !important;
+flickr.com	.global-nav-view.desktop-nav-ad, .global-nav-view.desktop-nav-ad .global-nav-content, .global-nav-view.mobile-nav-ad, .global-nav-view.mobile-nav-ad .global-nav-content	margin-top: 0 !important;
+flickr.com	[data-skybox="desktop"], [data-skybox="desktop"] ~ *	--global-nav-ad-height: 0rem !important;
+flickr.com	body::after	top: 0 !important;
+fmovies.*	body.modal-open	overflow: auto!important
+foodtechnos.in	#btngroup > iframe	display:block !important; height:70px !important; width:260px !important; background:linear-gradient(to right,#eb3349 40%,#f45c43) !important; position:fixed !important; top:25% !important; left:50% !important; transform:translate(-50%,-50%) !important;
+foodtechnos.in	#outer-wrapper	clip-path: circle(0) !important;
+foodupe.com	#donead	display: block !important;
+foodxor.com	#wpsafe-link	display:block !important;
+forexrw7.com	.btn-success	display: block !important;
+forgee.xyz	.downloadbtn	display: block !important
+fotoblogia.pl	body	overflow: auto !important;
+fotoblogia.pl	body > [class]	filter: none !important;
+fotoblogia.pl	body > [id]	filter: none !important;
+fotoblogia.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+foxnews.com	.site-header	min-height: 90px !important
+fplstatistics.co.uk	ins.adsbygoogle	clip-path: circle(0) !important;
+francoischarron.com	.reward-btn	display: block !important;
+francoischarron.com	.reward-message	display: none !important;
+freeroms.com	a.download	visibility: hidden;
+freethailottery.live	center, [src*="google.com/recaptcha/"], #yuidea-snp	display:block !important
+freewebcart.com	.pum-open-overlay	overflow: auto !important;
+freex2line.online	a[href*="/jump/next.php?r="]	clip-path: circle(0) !important;
+freex2line.online	body > a[id][href][target^="_blank"]	clip-path: circle(0) !important;
+fullhdfilm.*	body	background-image: unset !important;
+fullhdfilmizle.*	body	background-image: unset !important;
+fullxh.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+fuqer.com	.spot-thumbs > .right	height:1px !important
+gadzetomania.pl	body	overflow: auto !important;
+gadzetomania.pl	body > [class]	filter: none !important;
+gadzetomania.pl	body > [id]	filter: none !important;
+gadzetomania.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+game5s.com	#go_d2	display: inline-block !important;
+gameguardian.net	.adsbygoogle	height: 1px !important;
+gamehub.cam	.downloadbtn	display: block !important
+gamepedia.com	#bodyContent	width:100%!important
+games2rule.com	embed	display:inherit!important
+games4king.com	#ava-game_container	display:inherit!important
+games4king.com	#wrapped-content	display:inherit!important
+gamesgo.*	[id="colunas"]	display: block !important;
+gamesmain.xyz	#btngroup > iframe	display:block !important; height:70px !important; width:260px !important; background:linear-gradient(to right,#eb3349 40%,#f45c43) !important; position:fixed !important; top:25% !important; left:50% !important; transform:translate(-50%,-50%) !important;
+gamesmain.xyz	#outer-wrapper	clip-path: circle(0) !important;
+gamingbible.co.uk	div[class$="-margin-Advert"]	height:1px !important;width:1px !important;position:absolute !important;left:-3000px !important
+garoetpos.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+garrysmods.org	body[style="overflow: hidden;"]	overflow: auto!important;
+gazzetta.gr	#comment-section	display: block !important;
+genialne.pl	body	overflow: auto !important;
+genialne.pl	body > [class]	filter: none !important;
+genialne.pl	body > [id]	filter: none !important;
+geniussolutions.co	#wpsafe-link	display:block !important;
+getintoway.com	#wpsafe-link	display: block !important;
+getmodsapk.*	.downloadLink	max-height: initial !important; overflow: revert !important
+gifans.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+gifmagic.com	#logoContainer	top: 0px !important;
+gigantti.fi	.mat-drawer-container	overflow-x: auto !important
+giphy.com	.cNDPHQ, .fKCJyZ	top: 0px !important; transform: unset !important;
+glamour.com	#main-content	margin-top: 125px !important;
+gledaitv.*	[id="noob-detection-bait"]	display:block!important;height:1px!important;width:1px!important;visibility:visible!important
+glosbe.com	.dictionary-grid:matches-media((min-width: 1024px))	grid-template-columns: minmax(180px,200px) minmax(400px,736px) 0 !important; grid-template-rows: 0 auto !important;
+glosbe.com	.dictionary-grid:matches-media((min-width: 1280px))	grid-template-columns: minmax(180px,250px) minmax(400px,736px) 0 !important; grid-template-rows: 0 auto !important;
+glosbe.com	.dictionary-grid:matches-media((min-width: 768px))	grid-template-rows: 0 auto !important;
+gmx.*	#container	width:100%!important
+gmx.*	html.can-have-sky .page-body > .section-content	margin-right: 0 !important;
+go.zovo.ink	#continue-button	display: block !important;
+gofilmizle.com	body	background-image: unset !important;
+goku.sx	.st-btn > img	margin: auto !important; display: block !important;
+goku.sx	.st-btn:not(.st-first)	display: inline-block !important; min-width: 50px !important; width: 50px !important;
+gold-24.net	.btn-success	display: block !important;
+googleapis.com.de	html.swal2-shown, body.swal2-shown	overflow: auto !important;
+googleapis.com.do	html.swal2-shown, body.swal2-shown	overflow: auto !important;
+goulburnpost.com.au	.subscribe-article .subscribe-truncate	max-height:unset!important;order:unset!important;
+goulburnpost.com.au	.subscribe-article .subscribe-truncate::before	background:none!important;
+goulburnpost.com.au	.subscribe-article .subscriber-hider	display:block!important
+governing.com	.Page-body[data-header-hat="true"]	padding-top: var(--headerHeight) !important;
+governing.com	.Page-body[data-header-hat="true"] .Page-header	top: 0px !important;
+granthamjournal.co.uk	[class*="MPU"]	height: 1px !important
+granthamjournal.co.uk	[id*="mpu"]	height: 1px !important
+greensboro.com	body	overflow: auto !important
+greentumble.com	html	overflow: auto !important
+greenwichtime.com	body	overflow: auto !important;
+gulfnews.com	.story-container > div:not(.story-wrapper)	top: 0 !important;
+gumtree.com	.css-1uhcmhp:matches-media((min-width: 80em))	grid-template-rows: 0 auto !important;
+gumtree.com.au	#header-new	margin-top: 0px !important;
+h-flash.com	.pagebody	height: auto !important;
+hackstore.*	.onp-sl-content	display: block !important;
+handirect.fr	body::before	background-image: unset !important;
+haonguyen.top	[id^="tp-snp"]	display: block !important
+happi.com	body	overflow: auto !important;
+hdfilmcehennemi.*	body	background-image: unset !important;
+hdfilmizlesene.*	body	background-image: unset !important;
+hdfilmsitesi.*	body	background-image: unset !important;
+hdmotori.it	body	background: none !important; overflow: auto !important;
+headlinerpost.com	#bottomButton	display: block !important
+healthfirstweb.com	.container	font-size: 0px !important;
+healthmyst.com	#go_d2[action]	display: inline-block !important;
+healthy4pepole.com	#submitBtn, #go_d, #wolfexe-snp	display: block !important;
+healthylifez.com	#getnewlink, .wp2continuelink, .getmylink	display: block !important;
+hentaihere.com	body	padding-top:0;
+hentaipaw.com	.min-h-\[250px\]	min-height: 0 !important;
+her.ie	html	overflow: auto !important
+hero-magazine.com	#header	position: inherit !important;
+hianime.ms	div[id="pi-step-play"]	display:block !important
+highkeyfinance.com	#wpsafe-link	display: block !important;
+hindustantimes.com	body	overflow: auto !important;
+hindustantimes.com	body	padding-top: 0 !important;
+hindustantimes.com	body	padding-top:0;
+hints.littlealchemy2.com	[id^="div-gpt-ad"]:not([style^="width: 1px; height: 1px; position: absolute; left: -10000px; top: -"])	height: 0px !important; min-height: 0px !important;
+hit-films.com	#btn6	display: block !important;
+hitomi.la	.content > div[class]:not([class*="-"])	min-height:40px !important;
+hitomi.la	.top-content > div[class]:not([class*="-"])	min-height:40px !important;
+hitproversion.com	.onp-sl-content	display:block !important
+hk.yahoo.com	#main-bottom	margin-top: 164px !important;
+home-xxx-videos.com	#dclm-blur	filter: none !important
+homeairquality.org	.adtester-container	min-height: 0px !important; max-height: 1px !important; opacity: 0 !important;
+homeculina.com	form [id][style="display: none;"]	display: block !important;
+homeculina.com	form[id]	display: block !important;
+homedepot.ca	body	opacity: 1 !important;
+honkailab.com	body	background-color: #2D2D2D;
+hosttbuzz.com	#getnewlink, .wp2continuelink, .getmylink	display: block !important;
+hosty.uprwssp.org	#btnfianl	display: block !important;
+hotmediahub.com	body	overflow: auto !important;
+hotmoney.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+houstonchronicle.com	body	overflow: auto !important;
+how2electronics.com	.adsbygoogle	max-height: 1px !important;
+howifx.com	.container	font-size: 0px !important;
+hubdrive.me	#top_nav, .rd_btn, .soractrl	display: block !important;
+hulldailymail.co.uk	.sticky ~ header	top: 0 !important;
+hulldailymail.co.uk	.sticky ~ header	top:0;
+hytale-servers.net	#vote-form-block	display:block !important
+iconicblogger.com	#wpsafe-link	display: block !important;
+idealhome.co.uk	body > div#wrapper	padding-top: 0px !important;
+idlixvip.*	img[alt]	display: block !important;
+idmextension.xyz	#tp98, #btn6	display: block !important;
+idnes.cz	body::before	background: none !important;
+idnes.cz	html	cursor: auto !important;
+iflscience.com	#Billboard	height:0px;
+iflscience.com	#Header	top: 0 !important;
+igay69.com	.responsive-tabs-wrapper	display:block !important
+ign.com	.preShell	height: 0 !important;
+ign.com	.zad.billboard	min-height: 1px !important;
+igniteseurope.com	#ad-header	min-height: 0px !important;
+igorslab.de	div[style*="blob:http"]	background: none !important;
+ilbianconero.com	.no-scroll	overflow:auto!important
+ilmeteo.it	#banner-mnz-topleft	height: 80px !important
+ilmeteo.it	#banner-mnz-topleft	height:80px;
+imgtaxi.com	#image_details	margin-top: 30px !important
+imgur.com	a[href].Post-item:has(.Post-item-external-ad)	opacity: 0 !important; cursor: unset !important; pointer-events: none !important;
+inbbotlist.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+indiakablog.com	#download_link	display: block !important;
+indiatoday.in	#zedoads1	height: 1px !important
+indiatoday.in	#zedoads2	height: 1px !important
+indiatoday.in	.adblockcontainer	display: block !important
+indobo.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+ineedskin.com	form [id][style="display: none;"]	display: block !important;
+ineedskin.com	form[id]	display: block !important;
+infomatricula.pt	.min-h-\[280px\].max-w-\[336px\]:has(.adsbygoogle)	position:absolute;left:-9999px;top:0;width:1px;height:1px
+infomatricula.pt	.min-h-\[90px\].max-h-\[100px\].max-w-\[728px\]:has(.adsbygoogle)	position:absolute;left:-9999px;top:0;width:1px;height:1px
+informaxonline.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+infoseek.co.jp	.co-Widget[style="min-height: 6000px;"]	min-height: auto !important;
+inkworldmagazine.com	body	overflow: auto !important;
+instabiosai.com	#continue-show	display: block !important; margin-top: 20%! important;
+instabiosai.com	body	color: transparent !important; font-size: 0 !important;
+instagram.com	article:has(a[href^="https://www.facebook.com/ads/"])	height: 0 !important; overflow: hidden !important;
+insuranceloan.akbastiloantips.in	#continue-show	display: block !important; margin-top: 20%! important;
+insuranceloan.akbastiloantips.in	body	color: transparent !important; font-size: 0 !important;
+interactivemap.app	.sidebar-tabs-panels	max-height: 700px !important;
+interaktywnie.com	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+intercelestial.com	html	overflow: auto !important;
+intoday.in	#zedoads1	height: 1px !important
+intoday.in	#zedoads2	height: 1px !important
+intoday.in	.adblockcontainer	display: block !important
+investing.com	body	overflow: auto !important
+investorveda.com	#hometimerstartbtn, #hometimer, #yuidea-btmbtn, #btn6	display: block !important;
+inwestycje.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+iptvjournal.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+isi7.net	#wpsafe-generate	display: block !important;
+italpress.com	body.td-background-link	cursor:default !important;
+itmedia.co.jp	#ulCommentWidget[style*="display"]	display: block !important;
+itstillworks.com	.logo,.blinker	animation: none !important;
+janammusic.in.net	#btn11, #tp-snp2, #rtg, #btn6, #wpsafe-snp, #wpsafe-generate	display: block !important;
+jastrzabpost.pl	body	overflow: auto !important;
+jastrzabpost.pl	body > [class]	filter: none !important;
+jastrzabpost.pl	body > [id]	filter: none !important;
+javbake.com	.adstrick > .video-item	clear: none !important;
+javcensored.net	.adstrick > .video-item	clear: none !important;
+javcl.com	#wrapfabtest	height:1px !important;width:1px !important
+javdoge.com	.adstrick > .video-item	clear: none !important;
+javfull.net	#wrapfabtest	height:1px !important;width:1px !important
+javhoho.com	html	overflow: auto !important
+javsexfree.com	.adstrick > .video-item	clear: none !important;
+javuncensored.watch	.adstrick > .video-item	clear: none !important;
+javynow.com	.videos-ad__wrap	background-color: transparent !important
+jayisgames.com	.widget-topad	padding-bottom: 20px !important;
+jejswiat.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+jkdamours.com	#btn6	display: block !important
+jncojeans.com	#link1s-snp	display:block!important
+jnvharidwar.org	#link, #tp-timex-btn, #tp-text, #tp98	margin-top: 150px !important;
+jobsheel.com	#btn6	display: block !important
+jobsmbn.in	#notarobot, #rtg-snp2, #tp-snp2, #rtg-snp21	display: block !important;
+jobssozo.in	#notarobot, #rtg-snp2, #tp-snp2, #rtg-snp21	display: block !important;
+journey.to-travel.net	.btn-success	display: block !important;
+justjared.com	.banner-spacer-top	max-height: 50px !important;
+justjared.com	[role="banner"]	top:0 !important
+kafeteria.pl	body	overflow: auto !important;
+kafeteria.pl	body > [class]	filter: none !important;
+kafeteria.pl	body > [id]	filter: none !important;
+kafeteria.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+kafeteria.tv	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+kannursalafi.com	#notarobot, #rtg-snp2, #tp-snp2, #rtg-snp21	display: block !important;
+kantory.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+karistudio.com	p.chapter_content	display: block !important; visibility: visible !important; opacity: 1 !important; transform: none !important;
+katfile.*	body	overflow: auto !important;
+kazimierzdolny.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+kbconlinegame.com	#my-btn, #pro-continue, #pro-link	display: block !important;
+kelasexcel.id	div.sacret	display:block !important
+kentonline.co.uk	[class*="MPU"]	height: 1px !important
+kentonline.co.uk	[id*="mpu"]	height: 1px !important
+kiemlua.com	#link1s-snp	display:block!important
+kingsleynyc.com	#link1s-snp	display:block!important
+kio.ac	.ad-slot	visibility: collapse !important
+kitguru.net	body	background-image:none !important
+komediowo.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+komorkomania.pl	body	overflow: auto !important;
+komorkomania.pl	body > [class]	filter: none !important;
+komorkomania.pl	body > [id]	filter: none !important;
+komorkomania.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+korinthostv.gr	.sgpb-overflow-hidden	overflow: auto !important;
+kreatifparenting.com	#wpsafe-link	display: block !important;
+krishiloksewa.com	#wpsafe-link	display: block !important;
+l2db.info	#wrapper-content	margin-top:0px !important
+labelandnarrowweb.com	body	overflow: auto !important;
+laser-pics.com	a[id^="download-btn"]	display: block !important;
+lastampa.it	gdwc-recommendations.is-hidden	display: block !important;
+leafstudio.site	p.chapter_content	display: block !important; visibility: visible !important; opacity: 1 !important; transform: none !important;
+leechall.*	#adBanner	height:25px !important;left:-3000px !important;position:absolute !important
+leechpremium.link	body	overflow: auto !important;
+lightningmaps.org	#Sidebar ~ #Content:has(.adsbygoogle)	margin-right: 0 !important
+lightningmaps.org	#wb_right:has(.adsbygoogle)	right: 0 !important
+linegee.net	html	overflow: auto !important;
+link.djbassking.live	#go_d2	display: inline-block !important;
+linkneverdie.net	body	overflow: auto !important;
+liquipedia.net	body.mobile-sticky-ad-is-active	padding: 3.125rem 0 0 0 !important;
+liquipedia.net	body.mobile-sticky-ad-is-active .main-nav	top: 0 !important;
+liquipedia.net	body.mobile-sticky-ad-is-active .main-nav .brand-menu	top: 3.125rem !important;
+litonmods.com	#wpsafe-link	display: block !important;
+livenewsflix.com	.container	font-size: 0px !important;
+liverpoolecho.co.uk	.sticky ~ header	top: 0 !important;
+liverpoolecho.co.uk	.sticky ~ header	top:0;
+lmtonline.com	body	overflow: auto !important;
+loanbixby.com	#getnewlink, .wp2continuelink, .getmylink	display: block !important;
+lojadebicicleta.com.br	[id="colunas"]	display: block !important;
+look.co.uk	body > div#wrapper	padding-top: 0px !important;
+los40.com	.publi_luto_horizontal	max-height: 1px !important;
+los40.com	div[id^="google_ads_iframe_"]	max-height: 1px !important;
+los40.com	iframe[id^="google_ads_iframe"]	max-height: 1px !important;
+loskatchorros.com.br	.adsbygoogle	max-height: 1px !important;
+love4u.net	#imgChapter[style*="none"]	display: block !important;
+lovetoknow.com	.below-ad-wrapper	margin-top: 51px !important;
+lowcygier.pl	header.intro	margin-bottom: 0px !important;
+lucidcam.com	#link1s-snp	display:block!important
+lynnnews.co.uk	[class*="MPU"]	height: 1px !important
+lynnnews.co.uk	[id*="mpu"]	height: 1px !important
+m.aajtak.in	body > .pubTime	display: block !important
+m.aajtak.in	body > .secArticleImage	display: block !important
+m.aajtak.in	body > .secArticleTitle	display: block !important
+m.aajtak.in	body > .storyBody	display: block !important
+m9.news	body	display: block !important;
+mag.shock2.info	#tie-body	background-image: none !important;
+mahitimanch.in	#link, #tp-timex-btn, #tp-text, #tp98	margin-top: 150px !important;
+main.sportswordz.com	#bottomButton	display: block !important
+maitlandmercury.com.au	.subscribe-article .subscribe-truncate	max-height:unset!important;order:unset!important;
+maitlandmercury.com.au	.subscribe-article .subscribe-truncate::before	background:none!important;
+maitlandmercury.com.au	.subscribe-article .subscriber-hider	display:block!important
+mamamia.com.au	.header-main-container	top: 0 !important;
+manchestereveningnews.co.uk	.sticky ~ header	top: 0 !important;
+manchestereveningnews.co.uk	.sticky ~ header	top:0;
+mangabuddy.com	#chapter-images div	padding: unset !important
+manhwaclub.net	.adult-content.censored .main-col .c-page__content	opacity:1 !important
+manisteenews.com	body	overflow: auto !important;
+manofadan.com	html, body	overflow: auto !important;
+manwa.me	div.ad-area,div.two-ad-area	visibility:collapse !important
+mapcrunch.com	#container	height: 100% !important;
+maqal360.com	#tristana, #_append, #myDiv	display: block !important;
+masterduelmeta.com	html,body	overflow: auto !important;
+math-aids.com	.content	width:unset !important
+mathway.com	.container	width: 100% !important;
+mature-chicks.com	#dclm-blur	filter: none !important
+maxstream.video	#adsads	height: 9px !important;
+maxxfour.com	#top_nav, .rd_btn, .soractrl	display: block !important;
+mazury.com	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+mb.feedale.com	#wpsafe-link	display: block !important;
+mbjremix.com	div#wpsafe-link	display: block !important;
+mboost.me	.MediaStep	cursor: pointer !important;
+mdjonline.com	#article-body > .subscriber-only	display: block !important;
+mdn.lol	form [id][style="display: none;"]	display: block !important;
+mdn.lol	form[id]	display: block !important;
+mealcold.com	#continue-show	display: block !important; margin-top: 20%! important;
+mealcold.com	#wpsafe-link	display:block !important;
+mealcold.com	body	color: transparent !important; font-size: 0 !important;
+mediafire.com	.center	margin-top:50px !important
+mediaite.com	.adthrive-video-player	padding-bottom: 0 !important;
+megawarez.org	.onp-sl-content	display: block !important;
+megaxh.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+memedroid.com	body.top-banner-in	padding-top: 0 !important;
+mercatinomusicale.com	html	background-image: none !important;
+metastats.net	.col-md-6	height: 150px !important;
+metavise.in	#btn11, #tp-snp2, #rtg, #btn6, #wpsafe-snp, #wpsafe-generate	display: block !important;
+metoffice.gov.uk	.header	top:0;
+metoffice.gov.uk	.header, .leaflet-top.leaflet-left	top: 0 !important;
+metoffice.gov.uk	.map	top: 52px !important;
+metoffice.gov.uk	.map	top:52px;
+metro.style	[class*="css-"].MuiBox-root	height: auto !important
+meuplayeronlinehd.com	#player	display: block !important;
+michigansthumb.com	body	overflow: auto !important;
+middletownpress.com	body	overflow: auto !important;
+milfordmirror.com	body	overflow: auto !important;
+mind42.com	#content.sidebar2	margin-right: 0 !important;
+mindbodygreen.com	aside	background:transparent;
+mip2p.*	a[rel="sponsored"][href*="cldbt.cloud"]	pointer-events: none !important;
+mip2p.*	a[rel="sponsored"][href*="cldbt.cloud"] iframe	pointer-events: auto !important;
+mip2p.*	a[rel="sponsored"][href*="cldbt.cloud"] table.links a	pointer-events: auto !important;
+mirror.co.uk	.sticky ~ header	top: 0px !important;
+mirror.co.uk	.sticky ~ header	top:0px;
+mixrootmods.com	#wpsafe-link	display:block !important;
+mlwbd.*	input[value^="http"]	width: 70% !important
+model-viewer.com	.adsbygoogle	width:11px;height:11px
+modzilla.in	#wpsafe-link	display: block !important;
+mojeauto.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+mojeosiedle.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+money.pl	body	overflow: auto !important;
+money.pl	body > [class]	filter: none !important;
+money.pl	body > [id]	filter: none !important;
+money.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+movies123.*	#list-eps	display:block!important
+moviesjoy.*	body	overflow: auto !important;
+mpo-mag.com	body	overflow: auto !important;
+mrproblogger.com	.smg-btn	display: block !important
+mrt.com	body	overflow: auto !important;
+multishows.top	body	overflow: auto !important;
+muropaketti.com	body.noImages .content img	display: inline-block !important
+mustar.meitetsu.co.jp	body[style="opacity: 0;"]	opacity: 1 !important;
+myflixer.*	body	overflow: auto !important;
+myhentaicomics.com	.featured-manga, .header-spot, .pagination-image	min-height:0 !important;
+myjournalcourier.com	body	overflow: auto !important;
+mylondon.news	.sticky ~ header	top: 0 !important;
+myp2p.*	a[rel="sponsored"][href*="cldbt.cloud"]	pointer-events: none !important;
+myp2p.*	a[rel="sponsored"][href*="cldbt.cloud"] iframe	pointer-events: auto !important;
+myp2p.*	a[rel="sponsored"][href*="cldbt.cloud"] table.links a	pointer-events: auto !important;
+mythvista.com	.container	font-size: 0px !important;
+nasygnale.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+ncadvertiser.com	body	overflow: auto !important;
+ndtv.com	body	overflow: auto !important
+netmoms.de	#G32	grid-template-rows: unset!important;
+netmoms.de	#G32	grid-template-rows:unset;
+netpornix.*	div#responseads	display:block !important
+neverdims.com	div#wpsafe-link	display: block !important;
+newarkadvertiser.co.uk	[class*="MPU"]	height: 1px !important
+newarkadvertiser.co.uk	[id*="mpu"]	height: 1px !important
+newcastleherald.com.au	.subscribe-article .subscribe-truncate	max-height:unset!important;order:unset!important;
+newcastleherald.com.au	.subscribe-article .subscribe-truncate::before	background:none!important;
+newcastleherald.com.au	.subscribe-article .subscriber-hider	display:block!important
+newstimes.com	body	overflow: auto !important;
+nguyenvanbao.com	#link1s-snp	display:block!important
+nhregister.com	body	overflow: auto !important;
+nichapk.com	#tie-wrapper	min-height:initial! important;
+nichapk.com	#yuidea-snp	display: block !important;
+nicomanga.com	#imgChapter[style*="none"]	display: block !important;
+niewiarygodne.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+nifteam.info	#wtf	visibility:visible!important;display:block!important;
+nihonkuni.com	#imgChapter[style*="none"]	display: block !important;
+nishankhatri.xyz	#pro-continue, #pro-btn, #my-btn	display: block !important;
+nlab.itmedia.co.jp	[id^="div-gpt-ad-nl_"][id$="_article_HeaderOverlay"] ~ header:matches-media((max-width: 767px))	margin-top: 0 !important;
+nme.com	#wrapper	padding-top: 0 !important;
+nme.com	.advert	z-index: -999999 !important;
+nocowanie.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+noithatmyphu.vn	#wpsafe-generate	display: block !important;
+noithatmyphu.vn	#wpsafe-link	display: block !important;
+nonograms-katana.com	#embed-app	width: 100% !important;
+nousdecor.com	#link1s-snp	display:block!important
+novelgames.com	#gameEtTopRight.commonEt	height: 0 !important;
+novelgames.com	#gamelistCategories	margin-bottom: auto !important;
+nowtolove.com.au	.page__content-header	height: 50px !important
+nutraceuticalsworld.com	body	overflow: auto !important;
+nytimes.com	[data-testid="connection-toast"]	margin-top: 330px !important;
+o2.pl	body	overflow: auto !important;
+o2.pl	body > [class]	filter: none !important;
+o2.pl	body > [id]	filter: none !important;
+odkrywcy.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+odtmag.com	body	overflow: auto !important;
+offerinfo.net	#wpsafe-generate, #wpsafe-link	display: block !important;
+okezone.com	#app	margin-top: 0px !important;
+onionplay.io	#dooplay_player_content .source-box	display: block !important;
+onle.co	.adsbygoogle	max-height: 1px !important;
+onlinestudentseva.com	.adsbygoogle	max-height: 1px !important;
+open.fm	style + div[class]	position: absolute !important; top: -9999px !important; visibility: hidden !important;
+orange.fr	#o_carrepub	height: 1px; margin: 0; min-height: auto; visibility: hidden; width: 1px;
+otomi-games.com	.clean-grid-grid-post:has(> [id^="otomi-"] + .clean-grid-grid-post-details-full)	remove:true;
+ottlatest.com	div#wpsafe-link	display: block !important;
+ourmidland.com	body	overflow: auto !important;
+owsafe.com	#wpsafe-link	display: block !important;
+oxy.*	#izobrazhenie-1	padding-bottom: 0px !important;
+oxy.*	.group_viewport, .page__viewport	display: initial !important;
+pahe.*	html	overflow: auto !important;
+paidinsurance.in	#wpsafelinkhuman, #wpsafe-link	display: block !important;
+palatifini.it	body	overflow: auto !important;
+parenting.pl	body	overflow: auto !important;
+parenting.pl	body > [class]	filter: none !important;
+parenting.pl	body > [id]	filter: none !important;
+parenting.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+pcgamesn.com	header	top:0 !important
+pcmag.com	#adkit_billboard	padding-top: 0px!important;
+peakpx.com	.list_ads	height: 0px !important;
+petri.com	body	overflow: auto !important;
+phineypet.com	#content > form[id]:has(> center > button)	display: block !important;
+photo-ac.com	body.modal-open *	filter: none!important;
+photobucket.com	body	overflow: auto !important
+photobucket.com	body.swal2-shown > [aria-hidden="true"]	filter: none !important
+picrew.me	.play-Imagemaker	height: 100% !important;
+pikist.com	.lst_ads	height: 0px !important;
+pixlr.com	#workspace	right: 0px !important;
+placementsmela.com	#wpsafe-link	display: block !important;
+plagiarismchecker.co	.icon_animation samp	animation: none !important;
+plagiarismdetector.net	.icon_animation samp	animation: none !important;
+plasticsnews.com	body.has-interstitial-ads .has-interstitial-ads-page, body.has-interstitial-ads .has-interstitial-ads-page *	visibility: visible !important;
+play.diziyou.mx	video#diziyou_html5_api	display: initial !important;
+play.diziyou1.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou10.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou11.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou12.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou13.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou14.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou15.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou16.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou17.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou18.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou19.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou2.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou20.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou21.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou22.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou23.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou24.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou25.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou26.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou27.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou28.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou29.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou3.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou30.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou31.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou32.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou33.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou34.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou35.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou36.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou37.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou38.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou39.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou4.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou40.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou41.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou42.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou43.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou44.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou45.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou46.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou47.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou48.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou49.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou5.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou50.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou6.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou7.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou8.com	video#diziyou_html5_api	display: initial !important;
+play.diziyou9.com	video#diziyou_html5_api	display: initial !important;
+player.pl	div.adsbygoogle.prebid.adocean.ado.ad.ads.advert.banner.reklama.linkSponsorowany.adsense.advertisments.reklama-top.adv_container	display: block !important
+playmod24.com	a[download-button]	display: block !important;
+playstore.pw	#targetdiv	display: inline !important;
+plotaroute.com	#Page	right: 0px !important;
+pngreal.com	#wpsafe-generate, #wpsafe-link	display: block !important
+policiesreview.com	#getnewlink, .wp2continuelink, .getmylink	display: block !important;
+politico.com	div[class*="styles_withAd"]	padding-top: 0 !important;
+polygamia.pl	body	overflow: auto !important;
+polygamia.pl	body > [class]	filter: none !important;
+polygamia.pl	body > [id]	filter: none !important;
+popculture.com	body.pcm-public:not(.skybox-loaded)	margin-top: 90px !important;
+popculture.com	body:not(.skybox-loaded) > header	top: 0 !important;
+porndoe.com	.bunny-button-resume	display: grid !important;
+porndoe.com	.bunny-container	display: flex !important;
+pornhub-sexfilme.net	#wrapper_content	margin-left: 0 !important;
+pornhub.*	div.container	margin-top: 0px !important
+pornocomics.*	*	filter: none !important
+pornojenny.net	#wrapper_content	margin-left: 0 !important;
+pornoleon.com	#wrapper_content	margin-left: 0 !important;
+pornve.com	#blockblockB	display: block!important;
+posterify.net	#bottomButton	display: block !important
+pranarevitalize.com	#btn11, #tp-snp2, #rtg, #btn6, #wpsafe-snp, #wpsafe-generate	display: block !important;
+praxistipps.chip.de	#G32	grid-template-rows: unset!important;
+praxistipps.chip.de	#G32	grid-template-rows:unset;
+praxistipps.focus.de	#G32	grid-template-rows: unset !important;
+praxistipps.focus.de	#G32	grid-template-rows: unset!important;
+praxistipps.focus.de	#G32	grid-template-rows:unset;
+premium-unlock.rajababucox.workers.dev	#final-btn	display: block !important;
+primeos.in	body	overflow: auto !important;
+printedelectronicsnow.com	body	overflow: auto !important;
+proappapk.com	#gotolink	display: block !important;
+procrackerz.org	.onp-sl-content	display: block !important;
+profit.ro	.zc_top_mobil	display: block !important;
+profitshort.com	#top_nav, .rd_btn, .soractrl	display: block !important;
+progfu.com	center, [src*="google.com/recaptcha/"], #yuidea-snp	display:block !important
+progressionmbj.ca	.et-waypoint:not(.et_pb_counters)	opacity: 1 !important;
+promo-visits.site	.btn-primary	visibility: visible !important;
+publicananker.com	#link1s-snp	display:block!important
+publish0x.com	body	overflow: auto !important;
+pudelek.pl	body	overflow: auto !important;
+pudelek.pl	body > [class]	filter: none !important;
+pudelek.pl	body > [id]	filter: none !important;
+pudelek.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+pudelek.tv	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+punters.com.au	body	overflow: auto !important
+puzzleship.com	.ad_banner.adsbox970x90	display: block !important
+pxfuel.com	.list_ads	height: 0px !important;
+pysznosci.pl	body	overflow: auto !important;
+pysznosci.pl	body > [class]	filter: none !important;
+pysznosci.pl	body > [id]	filter: none !important;
+pytamy.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+quest.to-travel.net	.btn-success	display: block !important;
+quizrent.com	body	overflow: auto !important;
+qwant.com	.result__ext:has([data-testid="adResult"])	max-height: 1px !important; opacity: 0 !important; pointer-events: none !important;
+qwant.com	div[data-testid="pam.container"]	max-height: 1px !important; opacity: 0 !important; pointer-events: none !important;
+qz.com	.e76xF.bJlt-	padding-top:0px !important
+raidrush.net	#top_ga	position: absolute !important; left: -10000px !important;
+raidrush.net	.funbox	position: absolute !important; left: -10000px !important;
+rain-alarm.com	#main_canvas > div:not(div[id^="google"])	width: 100% !important;
+rawinu.com	#imgChapter[style*="none"]	display: block !important;
+read.amazon.*	#readerChromeOverlayBottom.readerChromeOverlayBottom-banner-desktop	bottom:0 !important;
+rechtschreibpruefung24.de	.adsbygoogle	height: 1px !important
+reclameaqui.com.br	#page-header > header	position: absolute !important;
+reclameaqui.com.br	section#home > #hero.pinned	position: absolute !important;
+reddit.com	.m-blurred	filter: none !important;
+reddittorjg6rue252oqsxryoxengawnmo46qy4kyii5wtqnwfj4ooad.onion	.m-blurred	filter: none !important;
+redecanais.*	[id="colunas"]	display: block !important;
+redecanais.*	html.swal2-shown, body.swal2-shown	overflow: auto !important;
+redecanaistv.*	html.swal2-shown, body.swal2-shown	overflow: auto !important;
+redfea.com	#btn11, #tp-snp2, #rtg, #btn6, #wpsafe-snp, #wpsafe-generate	display: block !important;
+redirect.dafontvn.com	#btngetlink	display: inline-block !important
+registercitizen.com	body	overflow: auto !important;
+researchgate.net	.lite-page__header-navigation--with-ad	top: 0 !important;
+researchgate.net	.research-resources-summary__inner.is-sticky	top: 0 !important;
+restorbio.com	#link1s-snp	display:block!important
+reuters.com	ul[class^="cluster__stories"] > li[class^="cluster__cluster-basic"][class*="cluster__column-left"]	margin-left: 17.0418006431vw !important;
+reuters.com	ul[class^="cluster__stories"] > li[class^="cluster__cluster-hub"][class*="cluster__column-middle"][class*="cluster__break-after"]	margin-bottom: 100px !important;
+review.firstround.com	body	overflow: auto !important;
+rmweb.co.uk	html	overflow: auto !important;
+rocketnews24.com	div[id$="content"] img.lazy	opacity: 1 !important;
+romaniataramea.com	html	overflow: auto !important;
+romsmania.games	body	padding-bottom: 0 !important;
+root-nation.com	body.td-background-link	cursor:default !important;
+rphost.in	#notarobot, #btn7	display: block !important;
+rule34.xxx	body > a > div[id]	background: var(--c-bg, #aae5a3) !important
+rutland-times.co.uk	[class*="MPU"]	height: 1px !important
+rutland-times.co.uk	[id*="mpu"]	height: 1px !important
+ryuugames.com	#wpsafe-link	display: block !important;
+sabornutritivo.com	#player	display: block !important;
+safe.elektroupdate.com	.adsbygoogle	height: 1px !important;
+samehadaku.*	#playVideo	display: block !important; visibility: visible !important;
+samehadaku.*	#player_embed	display: block !important; visibility: visible !important;
+sampledrive.org	html	overflow: auto !important;
+savego.org	#wpsafe-link	display: block !important;
+schnittberichte.com	body::after	background: unset !important;
+schoolcheats.net	.blur-sm	filter: none !important;
+schools.snap.app	body	overflow: auto !important;
+screenhub.com.au	header#masthead	top: -110px !important;
+sdna.gr	#disqus_thread	display: block !important;
+searchenginereports.net	.icon_animation samp	animation: none !important;
+securityweek.com	.pum-open-overlay	overflow: auto !important;
+seexh.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+segurosdevida.site	#wpsafe-generate, #wpsafe-link	display: block !important;
+sensualgirls.org	div[data-width][style*="background-image: url"]	background: none !important
+sex-amateur-clips.com	*	filter: none !important
+sex-torrent.net	a.dl-stub:not([href])	cursor: pointer !important;
+sexmadeathome.com	*	filter: none !important
+sexodi.com	.background-cloud	display: none !important;
+sextor.org	a.dl-stub:not([href])	cursor: pointer !important;
+sfchronicle.com	body	overflow: auto !important;
+sfora.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+sharclub.in	#bottomButton	display: block !important
+sheltonherald.com	body	overflow: auto !important;
+shemalestube.com	.cover	background-image: none!important;
+shorterall.com	.btn-primary	visibility: visible !important;
+shortnest.com	#cont-bbtn	display: block !important;
+shortnest.com	#dl-bbtn	display: none !important;
+shorttrick.in	#wpsafe-generate, #wpsafe-link	display: block !important;
+shrinkforearn.in	.box-main	font-size: 0px !important;
+sindhvacancy.com	#notarobot, #rtg-snp2, #tp-snp2, #rtg-snp21	display: block !important;
+sine5.dev	body	background-image: unset !important;
+sinezy.org	body	background-image: unset !important;
+sitm.al3rbygo.com	#content_wrapper	font-size: 0rem !important;
+skiplinks.xyz	#skip	display: block !important;
+smallseotools.com	.icon_animation samp	animation: none !important;
+smh.com.au	._2gSkZ	height: 150px !important;
+smh.com.au	header	top: 0 !important
+smsonline.cloud	html[data-theme][lang] [id^="img_"][style]:has(iframe[frameborder="0"][style])	clip-path: circle(0) !important;
+sneakernews.com	.site-header	top: 0 !important;
+sneakernews.com	.site-header	top:0;
+snobka.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+soft.cr3zyblog.com	#content_wrapper	font-size: 0rem !important;
+some.porn	#video-page-player-blocker	pointer-events:none
+sonixgvn.net	.su-note	display: block !important;
+soranews24.com	div[id$="content"] img.lazy	opacity: 1 !important;
+spaldingtoday.co.uk	[class*="MPU"]	height: 1px !important
+spaldingtoday.co.uk	[id*="mpu"]	height: 1px !important
+sportbible.com	div[class$="-margin-Advert"]	height:1px !important;width:1px !important;position:absolute !important;left:-3000px !important
+sportowefakty.wp.pl	#sticky-panel-content	min-height: 0px !important;
+sportstiger.com	body	overflow: auto !important;
+sportweb.info	#wpsafe-link	display: block !important;
+staaker.com	#link1s-snp	display:block!important
+stamfordadvocate.com	body	overflow: auto !important;
+stamfordmercury.co.uk	[class*="MPU"]	height: 1px !important
+stamfordmercury.co.uk	[id*="mpu"]	height: 1px !important
+stardewids.com	body	background-image:none !important
+statesman.com	body	overflow: auto !important;
+steamclouds.online	.ads	visibility:hidden !important
+steamidfinder.com	#nn_bfa_wrapper + .container	margin-top: 50px !important;
+stokerpiller.dk	.adsbygoogle	max-height: 1px !important;
+stokesentinel.co.uk	.sticky ~ header	top: 0 !important;
+stokesentinel.co.uk	.sticky ~ header	top:0;
+straatosphere.com	html	overflow: auto !important;
+stream4free.*	.vjs-poster-onscreen	visibility: hidden !important;
+streamcash.to	div.video-js	z-index:2147483647 !important
+streamingcommunity.*	body	overflow: auto !important
+strikeout.*	.position-absolute	opacity: 0 !important;
+subsvip.com	#botaoLink	display: block !important;
+suffolknews.co.uk	[class*="MPU"]	height: 1px !important
+suffolknews.co.uk	[id*="mpu"]	height: 1px !important
+sugarona.com	#my-btn, #my-btn2	display: block !important;
+sumikai.com	.td-pb-span8	width: 100% !important;
+support.ublock.org	div.hero-unit > div.search-box--hero-unit::before	content: 'uBlock is unrelated to the well-known uBlock Origin.' !important; font-size: var(--font-size-h2) !important; color: red !important; font-weight: bold !important;
+taisachonthi.com	#timed	display: block !important;
+tamrieltradecentre.com	.glass-panel > ins.adsbygoogle	height: 10px !important;
+target.com	body[style*="overflow"]	overflow-y: auto !important
+taste.com.au	.main-header	top: 0 !important
+taste.com.au	.main-header	top:0;
+tcsjerky.com	body.body-load	overflow: auto !important;
+tech4auto.in	#link, #tp-timex-btn, #tp-text, #tp98	margin-top: 150px !important;
+tech5s.co	#go_d2	display: inline-block !important;
+tech8s.net	#go_d2	display: inline-block !important;
+techedubyte.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+techjunkie.com	.home-page.main-section, html > body	margin-top: 0px !important;
+techjunkie.com	.slideMenu	top: -7px !important;
+techjunkie.com	body	padding-top: 0px !important;
+techjunkie.com	header	top: 0px !important;
+technorozen.com	#top_nav, .rd_btn, .soractrl	display: block !important;
+techpowerup.com	body:not([data-template]) a[rel="nofollow"][href^="/reviyuu/b784/"]	pointer-events: none !important;
+techsignin.com	#td-outer-wrap	cursor: default !important
+techurlshort.in	#notarobot, #btn7	display: block !important;
+techyinfo.in	#btn11, #tp-snp2, #rtg, #btn6, #wpsafe-snp, #wpsafe-generate	display: block !important;
+techymedies.com	#wpsafe-generate,#wpsafe-link,.bt-success	display: block !important;
+teknoasian.com	html	overflow: auto !important;
+telepisodes.org	#play_button	display:block!important;
+terabox.fun	body	overflow: auto !important;
+teraearn.com	body	overflow: auto !important;
+teralink.me	body	overflow: auto !important;
+terashare.me	body	overflow: auto !important;
+terraria-servers.com	#vote-form-block	display:block !important
+th.gl	body	overflow:auto !important; pointer-events:auto !important
+the-sun.com	.widget-height	height: unset !important
+theadvocate.com.au	.subscribe-truncate	order:0!important;max-height:inherit!important
+theadvocate.com.au	.subscribe-truncate::before	background:none!important
+theadvocate.com.au	.subscriber-hider	display:inherit!important
+theage.com.au	._2gSkZ	height: 150px !important;
+theage.com.au	header	top: 0 !important
+theblock.co	.overflow-hidden	overflow: auto !important;
+thecourier.com.au	.subscribe-truncate	order:0!important;max-height:inherit!important
+thecourier.com.au	.subscribe-truncate::before	background:none!important
+thecourier.com.au	.subscriber-hider	display:inherit!important
+thedailybeast.com	[class^="HomepageSection"]	grid-template-rows: unset !important;
+thefastcode.com	body[style="margin-top: 90px; margin-bottom: 90px;"]	margin-top: 0 !important; margin-bottom: 0 !important;
+thehealthsite.com	header	top: 0px !important;
+theheraldreview.com	body	overflow: auto !important;
+thehour.com	body	overflow: auto !important;
+theintelligencer.com	body	overflow: auto !important;
+thejournal.ie	html	background-image:none !important
+theloadout.com	header	top:0 !important
+themezon.net	.smg-btn	display: block !important
+themix.net	.header	top: 0px !important;
+themix.net	h1	margin-top:20px !important;
+themix.net	main[role="main"]	margin-top:30px !important;
+theodysseyonline.com	.row > [id^="sPost"]	margin-top: 60px !important;
+thequint.com	._4xQrn	max-height:0px
+therealdeal.com	#trd-header	top: 0 !important;
+therealdeal.com	body[data-pushdown-enabled="true"]	margin-top: 0px !important;
+theridgefieldpress.com	body	overflow: auto !important;
+thespruce.com	.mntl-leaderboard-spacer	min-height: 0px !important;
+thessdreview.com	body	background-image: none !important
+thestar.com	#site-navbar-container, #site-top-nav-container	padding-top: 10px !important;
+thetelegraph.com	body	overflow: auto !important;
+thetrendverse.in	#btn11, #tp-snp2, #rtg, #btn6, #wpsafe-snp, #wpsafe-generate	display: block !important;
+theusaposts.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+thumpertalk.com	.ipsType_richText a	color:currentcolor !important
+thumpertalk.com	a[data-autolink]	text-decoration: none !important; color: inherit !important; pointer-events: none;
+time.artjoey.com	.adsense	padding: 0 !important;
+timesunion.com	body	overflow: auto !important;
+tlen.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+tmailor.com	.email-open-read.email-open	display:flex !important
+to-travel.net	#submitBtn, #go_d, #wolfexe-snp	display: block !important;
+todaytvseries1.com	a[href*="archive.org"],a[href*="renewyep.com"],a[href*="renewgap.com"],a[href*="renewback.site"]	pointer-events:auto !important;cursor:pointer !important
+top.gg	#vote-root	display:block !important
+totalcsgo.com	.body-container	background-image: unset !important; cursor: auto !important;
+totalmoney.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+tr.ign.com	.articleBody	margin-top: 80px !important;
+tranimeizle.*	body .video-ad-top	display: block !important;
+tremamnon.com	[id^="wpsafe-generate"], #continue	display: block !important;
+tribuna.com	body	overflow: auto !important;
+tribuna.com	body	overflow:auto;
+trickms.com	#tp-snp2	display: block !important;
+trumbulltimes.com	body	overflow: auto !important;
+trustnet.com	#header	top: 0 !important;
+truthsocial.com	body	overflow: auto !important;
+tumblr.com	.Yc2Sp h1, .Yc2Sp a	font-size: 0 !important;
+tutorialsaya.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+tvpassport.com	.divide-nav	height: 120px !important
+tvshows4mobile.*	body	visibility:visible !important
+tvtv.ca	.css-1352p5e	height: 2400px !important;
+tvtv.ca	.css-1j9nufa	height: 1560px !important;
+tvtv.ca	.css-1s6rfoz	height: 2400px !important;
+tvtv.ca	.css-1umi0ps	margin-top:0 !important;
+tvtv.ca	.css-1wm768n	height: 1560px !important;
+tvtv.ca	.css-1wrjilj	margin-top: 0 !important; height: 2400px !important;
+tvtv.ca	.css-3vwr5v	height: 2400px !important;
+tvtv.ca	.css-laxwha	height: 2400px !important;
+tvtv.ca	.css-uc3mu7	margin-top: 0 !important; height: 2400px !important;
+tvtv.ca	.gridRowPad	margin-top: 0 !important;
+tvtv.us	.css-1352p5e	height: 2400px !important;
+tvtv.us	.css-1j9nufa	height: 1560px !important;
+tvtv.us	.css-1s6rfoz	height: 2400px !important;
+tvtv.us	.css-1umi0ps	margin-top:0 !important;
+tvtv.us	.css-1wm768n	height: 1560px !important;
+tvtv.us	.css-1wrjilj	margin-top: 0 !important; height: 2400px !important;
+tvtv.us	.css-3vwr5v	height: 2400px !important;
+tvtv.us	.css-laxwha	height: 2400px !important;
+tvtv.us	.css-uc3mu7	margin-top: 0 !important; height: 2400px !important;
+tvtv.us	.gridRowPad	margin-top: 0 !important;
+twitch.tv	.video-player--stream-display-ad_lower-third	height:100% !important;
+txxx.*	.content.page.page-video .video-content > div[class] > div > div[class] > div[class][style^="background-image:"]	background-image: none !important;
+tyla.com	div[class$="-margin-Advert"]	height:1px !important;width:1px !important;position:absolute !important;left:-3000px !important
+typingtest.com	#ad-container	display: block !important;
+u.gg	#af-all	margin-top: 4em;
+ublock.org	main::before	content: 'uBlock is unrelated to the well-known uBlock Origin.' !important; font-size: 32px !important; color: red !important; font-weight: bold !important;
+ublockdns.com	main>section>div:first-child::before	content: 'Not related to uBlock Origin.' !important; font-size: 32px !important; color: red !important; font-weight: bold !important;
+ublockorigin.app	#main::before	content: 'This is not the official uBlock Origin site.' !important; font-size: 32px !important; color: red !important; font-weight: bold !important;
+ublockorigin.com	.title::before	content: 'This is not the official uBlock Origin site.' !important; font-size: 32px !important; color: red !important; font-weight: bold !important;
+uexpress.com	.ue-app-container	margin-top: 60px !important;
+uexpress.com	[class^="Header_headerContainer"]	top: 0px !important;
+ufacw.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+uiil.ink	.banner-page .row > div, .captcha-page > div > *	font-size: 0px !important;
+unbox.ph	section:has(.elementor-widget-image > .elementor-widget-container > a[href^="https://shopee.ph/"])	height: 0 !important; visibility: hidden !important; padding: 0 !important;
+univers-simu.com	.adsbygoogle	max-height: 1px !important;
+unlockxh4.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+upornia.com	.underplayer	min-height: initial !important;
+uprot.net	*[style="display:none;"]	display:block !important
+uptechnologys.com	#yuidea-snp, #btn6	display: block !important;
+urbanmilwaukee.com	body	overflow:auto !important
+usatoday.com	.gnt_n	top: 0 !important; margin-top: 0 !important;
+usatoday.com	body > div.gnt_n_w_w	margin-bottom: 0 !important;
+uschovna.cz	body	background-image:none !important
+utkarshonlinetest.com	.no_display	display: block!important; opacity: 1!important
+v2links.me	.banner-page .container.links	height: fit-content! important;
+veganab.co	#wpsafe-link, #section2	display: block !important;
+velo.outsideonline.com	main	margin-top: 10px !important
+velo.outsideonline.com	main	margin-top:10px;
+velvetmag.co.uk	[class*="MPU"]	height: 1px !important
+velvetmag.co.uk	[id*="mpu"]	height: 1px !important
+videovard.*	.jw-reset.jw-wrapper	z-index:2147483647 !important
+viefaucet.com	.ads	position: absolute; opacity: 0; pointer-events: none;
+vimm.net	#main	bottom: 0px !important
+vix.com	#video-player-track[style*="display: block"]	visibility: visible !important;
+vladan.fr	body	background-image:none !important
+vocalley.com	.container	font-size: 0px !important;
+voz.vn	.p-pageWrapper	margin-bottom: 0px !important;
+vrcmods.com	#app	display: none !important;
+vrcmods.com	#app_msg	display: none !important;
+vrcmods.com	#download-form	display: initial !important;
+vuinsider.com	body	overflow: auto !important;
+w3schools.com	#breadcrumb + .trytopnav	top: 36px!important;
+w3schools.com	#tryitLeaderboard + #breadcrumb ~ #container	top: 84px!important;
+w3schools.com	#tryitLeaderboard + .trytopnav	top: 0!important;
+w3schools.com	#tryitLeaderboard + .trytopnav ~ #dragbar + #container	top: 48px!important;
+w3schools.com	#tryitLeaderboard ~ #container	top: 48px!important;
+w3schools.com	#tryitLeaderboard ~ #container	top:48px;
+w3schools.com	.trytopnav	top: 0!important;
+w3schools.com	.trytopnav	top:0;
+wa.de	.id-Page-layoutWrap, .id-SiteWrap, .id-SiteHeader-wrap	width: 100% !important; max-width: 100% !important;
+wakacje.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+walletinvestor.com	body	overflow: auto !important;
+washingtonpost.com	html[style="overflow: hidden;"]	overflow: auto !important;
+watoday.com.au	._2gSkZ	height: 150px !important;
+watoday.com.au	header	top: 0 !important
+wawalove.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+wblaxmibhandar.com	#bottomButton	display: block !important
+wbschemenews.com	#tp98, #btn6	display: block !important;
+web.de	.ad	position:absolute !important; left:-10000px !important; display:block !important; pointer-events: none !important;
+web2.0calc.*	body	overflow: auto !important
+web2.0rechner.de	body	overflow: auto !important
+weloma.*	#imgChapter[style*="none"]	display: block !important;
+wh40k.lexicanum.com	.collapsible-block:not(.vm-placement)	display: block !important
+whatgame.xyz	.btn-success	display: block !important;
+wiltonbulletin.com	body	overflow: auto !important;
+win.gg	main	padding-top: 5em !important;
+winlator.com	#wpsafe-generate, #wpsafe-link	display: block !important;
+wiour.com	div.text-center[id]	height: 100px !important;
+wiour.com	html, body	overflow: auto !important;
+work.ink	.opera-container	visibility: collapse !important;
+work.ink	img[alt="Buff Banner"]	visibility: collapse !important;
+worldpopulationreview.com	#top_ad_container	height: 0 !important
+worldpopulationreview.com	#top_ad_container + div	padding-top: 4rem !important;
+wowescape.com	#gameplay > iframe	display: block !important;
+wp.pl	body	overflow: auto !important;
+wp.pl	body > [class]	filter: none !important;
+wp.pl	body > [id]	filter: none !important;
+wp.pl	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+wp.tv	html:not(#id), html:not(#id) > body:not(#id)	overflow: visible !important;
+writedroid.*	#timerContainer > div:not(:has(#timerPercentage))	display: flex !important;
+wunderground.com	.content-wrap #inner-wrap	height: 100vh !important;
+wunderground.com	.content-wrap #inner-wrap	height:100vh;
+wunderground.com	body wu-header	margin-top: 0px !important;
+www.chip.de	#M1:has(.page--has-billboard)	top: 0px !important;
+www.mindbodygreen.com	aside	background: transparent !important;
+www.parkers.co.uk	.async-hide	opacity: 1.0 !important
+www.wp.pl	#site-header	min-height: 0px !important;
+wykop.pl	.pub-slot-wrapper	position: absolute !important; top: -4000px !important; visibility: hidden !important; pointer-events: none !important;
+xenvn.com	.ad_block	visibility: hidden !important;
+xhaccess.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhadult2.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhadult3.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster1.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster10.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster11.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster12.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster13.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster14.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster15.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster16.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster17.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster18.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster19.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster2.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster20.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster3.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster4.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster42.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster46.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster5.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster7.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamster8.*	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhamsterporno.mx	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhbig.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhbranch5.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhchannel.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhdate.world	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhlease.world	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhmoon5.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhofficial.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhopen.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhplanet1.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhplanet2.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhreal2.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhreal3.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhspot.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhtotal.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhtree.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhvictory.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhwebsite.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhwebsite5.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xhwide5.com	.thumb-list > .video-thumb	margin-right: 0px !important;
+xtube.com	body.desktopView.hasFooterAd .mainSection	margin-bottom: 0!important;padding-bottom: 0!important;
+xxxrip.net	a.dl-stub:not([href])	cursor: pointer !important;
+yjiur.xyz	.btn-success	display: block !important;
+yogablogfit.com	.container	font-size: 0px !important;
+youpouch.com	.post-content img.lazy	opacity: 1 !important;
+youpouch.com	div[id$="content"] img.lazy	opacity: 1 !important;
+yourconroenews.com	body	overflow: auto !important;
+yourdictionary.com	.header	top: 0 !important
+yourdictionary.com	.header	top:0;
+yourstory.com	#header-collapse-trigger	top: 0 !important; margin-top: 0 !important;
+ytpng.net	#wpsafe-generate, #wpsafe-link	display: block !important
+yts.*	html	overflow: auto !important;
+yusepjaelani.blogspot.com	body	overflow: auto !important
+zee5.com	.vjs-control-bar	display: flex !important;
+zive.cz	#cnc_branding_creative_wrapper	min-height: 0px !important; height: 0px !important; visibility: hidden !important;
+zive.cz	.cnc-ads	min-height: 0px !important; height: 0px !important; visibility: hidden !important;
+zkillboard.com	.pbcen,#adsensebottom	position:absolute !important;left:-3000px !important;visibility:visible !important
+zovo2.top	#continue-button	display: block !important;
+zshort.*	#fafsf2	display:block !important
+zubatecno.com	#link1s-snp	display: block !important;

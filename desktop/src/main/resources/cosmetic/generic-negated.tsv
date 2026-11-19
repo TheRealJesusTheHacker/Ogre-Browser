@@ -1,0 +1,21 @@
+# Ogre Browser Desktop — cosmetic rules (generated, do not edit by hand)
+# Generator: desktop/tools/generate_cosmetic.py — sources: the filter lists
+# bundled with the Android edition's uBlock Origin 1.76.0.
+# negations<TAB>kind(H|S)<TAB>selector<TAB>declarations
+apkmirror.com,tuxpi.com	H	.adslot:not(.text-ad)	
+bing.com,dogdrip.net,smsonline.cloud	H	.impfy-player	
+bing.com,dogdrip.net,smsonline.cloud	H	amp-img[height="   120"]	
+bing.com,dogdrip.net,smsonline.cloud	H	amp-img[width="   300"]	
+bing.com,dogdrip.net,smsonline.cloud	H	amp-img[width="   336"]	
+bing.com,dogdrip.net,smsonline.cloud	H	div[id][class][style^="display"][style*="hidden"][style*="width:   "]	
+bing.com,dogdrip.net,smsonline.cloud	H	div[style^="height:    250px; width:    300px;"]	
+bing.com,dogdrip.net,smsonline.cloud	H	div[style^="width:    160px; height:    600px; margin: 0px auto; min-width: 160px; min-height: 600px;"]	
+bing.com,dogdrip.net,smsonline.cloud	H	div[style^="width:    300px; height:    250px;"]	
+bing.com,dogdrip.net,smsonline.cloud	H	img[height="   250"][width="   300"]	
+bing.com,dogdrip.net,smsonline.cloud	H	img[height="   90"][width="   728"]	
+bing.com,dogdrip.net,smsonline.cloud	H	ins[id][style*="--gn-ov-ad-height"]	
+bing.com,dogdrip.net,smsonline.cloud	H	ins[style$="height:    90px; width:    728px;"]	
+hyperosthemes.org,kojodan.jp	H	[id^="div-gpt-ad"]:not([style^="width: 1px; height: 1px; position: absolute; left: -10000px; top: -"]):not([style="pointer-events: none; height: 1px; width: 0px; opacity: 0; visibility: hidden; position: fixed; bottom: 0px;"])	
+hyperosthemes.org,kojodan.jp	H	div[id^="div-gpt-"]:not([style^="width: 1px; height: 1px; position: absolute; left: -10000px; top: -"]):not([style="pointer-events: none; height: 1px; width: 0px; opacity: 0; visibility: hidden; position: fixed; bottom: 0px;"])	
+instapundit.com,nieru.net	H	.ad-space:not(.adbox, .adsbox, .textads)	
+lamire.jp,tinhte.vn	H	.ad-unit:not(.adsbox, .text-ad, .textads):not([style^="width: 1px; height: 1px; position: absolute;"])	

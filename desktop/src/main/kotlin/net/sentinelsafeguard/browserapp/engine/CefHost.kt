@@ -12,12 +12,14 @@ import org.cef.CefClient
 import org.cef.CefSettings
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
+import org.cef.browser.CefMessageRouter
 import org.cef.browser.CefRequestContext
 import org.cef.callback.CefAuthCallback
 import org.cef.callback.CefBeforeDownloadCallback
 import org.cef.callback.CefCallback
 import org.cef.callback.CefDownloadItem
 import org.cef.callback.CefDownloadItemCallback
+import org.cef.callback.CefQueryCallback
 import org.cef.handler.CefCookieAccessFilter
 import org.cef.handler.CefCookieAccessFilterAdapter
 import org.cef.handler.CefDisplayHandlerAdapter
@@ -27,6 +29,7 @@ import org.cef.handler.CefKeyboardHandlerAdapter
 import org.cef.handler.CefLifeSpanHandlerAdapter
 import org.cef.handler.CefLoadHandler
 import org.cef.handler.CefLoadHandlerAdapter
+import org.cef.handler.CefMessageRouterHandlerAdapter
 import org.cef.handler.CefRequestContextHandlerAdapter
 import org.cef.handler.CefRequestHandlerAdapter
 import org.cef.handler.CefResourceRequestHandler
@@ -100,6 +103,12 @@ import javax.swing.SwingUtilities
 // tracking parameters from main-frame addresses (ParamStrip)
 // and send the Global Privacy Control signal (Sec-GPC header
 // on every request + the navigator property at load start).
+// Since 1.5.0 the load handler also injects the cosmetic
+// engine (CosmeticRules + /cosmetic/engine.js) into every
+// frame of a protected tab: the lists' element-hiding rules
+// are applied in the page, and the elements hidden are counted
+// by the script itself and reported back over the message
+// router — a separate figure from blocked requests.
 // ---------------------------------------------------------------------------
 
 enum class ShortcutAction {
@@ -120,6 +129,13 @@ interface CefHostEvents {
      *  shield category it counts under (Blocklist.CATEGORY_DOMAIN
      *  or a FilterRules category — fingerprinting/cryptomining). */
     fun onRequestBlocked(tabId: String, category: Int)
+
+    /** The cosmetic engine's running total of page elements it
+     *  has hidden or removed on [tabId]'s current page (1.5.0) —
+     *  counted in the page by the engine script itself, reported
+     *  per frame and summed by the host. Presentation, NOT
+     *  blocked requests: sinks keep it out of ShieldCounts. */
+    fun onCosmeticHidden(tabId: String, count: Int) {}
     fun isProtectionOn(tabId: String): Boolean
     fun onPopup(sourceTabId: String, targetUrl: String)
     fun onAuth(tabId: String, host: String, realm: String, callback: CefAuthCallback)
@@ -261,6 +277,19 @@ class CefHost(
 
     private val downloadCallbacks = ConcurrentHashMap<Int, CefDownloadItemCallback>()
 
+    // -- cosmetic filtering (1.5.0) ------------------------------------------
+    // Per-tab injection nonce: minted fresh at every main-frame
+    // load start, carried by the injected engine script, and
+    // required on its count reports — a report from the previous
+    // page (or a stale subframe install) is dropped, never
+    // counted. Frame totals are cumulative per frame; the tab
+    // figure is their sum.
+    private val cosmeticNonceSeq = java.util.concurrent.atomic.AtomicInteger(0)
+    private val cosmeticNonces = ConcurrentHashMap<String, Int>()
+    private val cosmeticFrameCounts =
+        ConcurrentHashMap<String, ConcurrentHashMap<String, Int>>()
+    @Volatile private var cosmeticRouter: CefMessageRouter? = null
+
     val isReady: Boolean get() = client != null
 
     companion object {
@@ -332,6 +361,10 @@ class CefHost(
     }
 
     fun disposeAll() {
+        cosmeticNonces.clear()
+        cosmeticFrameCounts.clear()
+        runCatching { cosmeticRouter?.dispose() }
+        cosmeticRouter = null
         for ((tabId, browser) in browsers.toMap()) {
             runCatching { browser.close(true) }
             browsers.remove(tabId)
@@ -437,6 +470,8 @@ class CefHost(
 
     fun closeBrowser(tabId: String) {
         heldTorLoads.remove(tabId)
+        cosmeticNonces.remove(tabId)
+        cosmeticFrameCounts.remove(tabId)
         synchronized(privateLock) { privatePending.remove(tabId) }
         val browser = browsers.remove(tabId) ?: run {
             // A tab whose private context never arrived still owns
@@ -465,6 +500,89 @@ class CefHost(
     fun clearGlobalCookies() {
         runCatching {
             org.cef.network.CefCookieManager.getGlobalManager()?.deleteCookies("", "")
+        }
+    }
+
+    // -- cosmetic filtering (1.5.0) ------------------------------------------
+
+    /** Injects the cosmetic engine into [frame] at load start.
+     *  The gate is the tab's per-site protection choice — the
+     *  same switch that gates network blocking, so the Shields
+     *  toggle disables network + cosmetic together. Only http(s)
+     *  frames are injected (internal pages have no ads to hide
+     *  and no business running list rules). */
+    private fun injectCosmetic(browser: CefBrowser, frame: CefFrame) {
+        val tabId = tabIdFor(browser) ?: return
+        val url = frame.url ?: return
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        if (!events.isProtectionOn(tabId)) return
+        val nonce = if (frame.isMain) {
+            val fresh = cosmeticNonceSeq.incrementAndGet()
+            cosmeticNonces[tabId] = fresh
+            cosmeticFrameCounts.remove(tabId)
+            fresh
+        } else {
+            cosmeticNonces[tabId] ?: return
+        }
+        val host = UrlLogic.hostOf(url)
+        for (script in CosmeticRules.scriptsFor(host, nonce)) {
+            runCatching { frame.executeJavaScript(script, url, 0) }
+        }
+    }
+
+    /** The Shields toggle, applied to a live page (1.5.0): OFF
+     *  removes the injected stylesheet and stops the procedural
+     *  engine in the main frame (subframes keep theirs until
+     *  they navigate — their next load injects nothing, as
+     *  protection is then off); ON re-injects for the tab's
+     *  current page. Controllers call this AFTER recording the
+     *  new protection state, so the injection gate reads the
+     *  new value. */
+    fun setCosmeticEnabled(tabId: String, enabled: Boolean) {
+        val browser = browsers[tabId] ?: return
+        if (!enabled) {
+            cosmeticFrameCounts.remove(tabId)
+            runCatching {
+                browser.executeJavaScript(
+                    "if(window.__ogreCosDisable)window.__ogreCosDisable();",
+                    browser.url ?: "", 0,
+                )
+            }
+        } else {
+            val frame = runCatching { browser.mainFrame }.getOrNull() ?: return
+            injectCosmetic(browser, frame)
+        }
+    }
+
+    /** The cosmetic engine script's count reports. Request
+     *  shape: `ogre-cosmetic:<nonce>:<cumulative frame total>`.
+     *  The nonce must be the tab's current one — reports from a
+     *  previous page are dropped. Anything else is not ours and
+     *  is refused (returns false), as the router contract asks. */
+    private inner class CosmeticQueryHandler : CefMessageRouterHandlerAdapter() {
+        override fun onQuery(
+            browser: CefBrowser, frame: CefFrame, queryId: Long,
+            request: String, persistent: Boolean, callback: CefQueryCallback,
+        ): Boolean {
+            if (!request.startsWith("ogre-cosmetic:")) return false
+            val parts = request.split(":")
+            val nonce = parts.getOrNull(1)?.toIntOrNull()
+            val total = parts.getOrNull(2)?.toIntOrNull()
+            val tabId = tabIdFor(browser)
+            if (nonce == null || total == null || tabId == null ||
+                cosmeticNonces[tabId] != nonce
+            ) {
+                callback.failure(-1, "stale or unattributed report")
+                return true
+            }
+            val frames = cosmeticFrameCounts.getOrPut(tabId) {
+                ConcurrentHashMap()
+            }
+            val frameKey = runCatching { frame.identifier }.getOrNull() ?: "main"
+            frames[frameKey] = total
+            callback.success("")
+            events.onCosmeticHidden(tabId, frames.values.sum())
+            return true
         }
     }
 
@@ -709,6 +827,18 @@ class CefHost(
         client.addDisplayHandler(DisplayHandler())
         client.addDownloadHandler(DownloadHandler())
         client.addKeyboardHandler(KeyboardHandler())
+        // The cosmetic engine's count channel (1.5.0): the
+        // injected script reports the elements it hid through
+        // window.cefQuery; the router is registered on the
+        // client, so browsers on private contexts and in the
+        // Tor child get the same channel. Registration failure
+        // costs the count only — filtering itself is plain
+        // script injection and does not depend on the router.
+        runCatching {
+            val router = CefMessageRouter.create(CosmeticQueryHandler())
+            client.addMessageRouter(router)
+            cosmeticRouter = router
+        }
         // No context menu customization: CEF's own menu is disabled
         // by not registering a handler in JCEF's windowed mode? The
         // default JCEF behavior shows no native menu unless a
@@ -1056,6 +1186,13 @@ class CefHost(
             browser: CefBrowser, frame: CefFrame,
             transitionType: CefRequest.TransitionType,
         ) {
+            // Cosmetic filtering (1.5.0): EVERY frame gets the
+            // engine at load start, gated on the tab's
+            // protection state inside injectCosmetic. (Frames
+            // that start before the main frame reuse the tab's
+            // current nonce; the main frame's start mints the
+            // page's nonce and resets the count.)
+            injectCosmetic(browser, frame)
             if (!frame.isMain) return
             // Global Privacy Control, page side (1.4.0): define
             // navigator.globalPrivacyControl === true for the

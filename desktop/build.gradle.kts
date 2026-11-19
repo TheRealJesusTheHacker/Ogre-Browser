@@ -9,7 +9,7 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Ogre Browser Desktop 1.4.0 — Compose Multiplatform port of the Ogre
+// Ogre Browser Desktop 1.5.0 — Compose Multiplatform port of the Ogre
 // Browser Android app.
 //
 // THE ENGINE FACT (see README.md for the full evaluation): GeckoView
@@ -25,7 +25,7 @@ plugins {
 // ---------------------------------------------------------------------------
 
 group = "net.sentinelsafeguard.browserapp"
-version = "1.4.0"
+version = "1.5.0"
 
 val jcefVersion = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
 

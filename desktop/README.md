@@ -1,4 +1,4 @@
-# Ogre Browser Desktop 1.4.0
+# Ogre Browser Desktop 1.5.0
 
 The desktop edition of Ogre Browser (Linux `.deb` and Windows
 `.exe`, shipped together as a pair — see "Windows" below). It is a real
@@ -27,7 +27,8 @@ verified with `javap` on the real jars, not from documentation):
 Chromium via JCEF is **not** GeckoView, and this edition does not
 pretend otherwise:
 
-- **Blocking is network-rule based (deepened in 1.4.0).**
+- **Blocking is network-rule based (deepened in 1.4.0), with
+  the cosmetic half added in 1.5.0.**
   Requests are judged per request against the *same* filter
   lists the Android edition bundles with uBlock Origin
   (EasyList, EasyPrivacy, uBlock's lists, URLHaus): 99,790
@@ -38,11 +39,16 @@ pretend otherwise:
   (`@@||host/path…`) honored at the same granularity, including
   over the flat domain list. Fingerprinting and cryptomining
   services are blocked and counted as their own shield
-  categories. What is still **not** here: **cosmetic
-  filtering** (hiding the elements ads live in — that is the
-  next release), scriptlet injection, and dynamic filtering —
-  this is not uBlock Origin, and the app's own About and
-  Shields surfaces say exactly that.
+  categories. And the elements those ads live in are hidden
+  in the page: 47,201 cosmetic rules compiled from the same
+  lists (element-hiding selectors, style rules, and the
+  procedural rules this engine can evaluate in the page),
+  applied while a site's protection is on — including to
+  content the page adds later — with the lists' `#@#`
+  exceptions honored. What is still **not** here: scriptlet
+  injection and dynamic filtering — this is not uBlock
+  Origin, and the app's own About and Shields surfaces say
+  exactly that.
 - **Enhanced Tracking Protection, reproduced piece by piece.**
   GeckoView's ETP suite has no desktop equivalent, so its
   parts are rebuilt individually: query-parameter stripping
@@ -84,7 +90,7 @@ pretend otherwise:
   the snapshot this build compiles from is the Android tree at
   that release, and it advances with each parity release. The
   shared unit suites run here too: the phone's current pins
-  plus the desktop pins — **229/229 green** at 1.4.0.
+  plus the desktop pins — **246/246 green** at 1.5.0.
 - **The toolbar is the phone's toolbar (1.2.0).** In both
   windows: the shield with its blocked-count badge, beside it
   the dedicated Favorites star — a navigation button to
@@ -149,8 +155,15 @@ pretend otherwise:
   from addresses, the GPC signal is sent, and fingerprinting
   / cryptomining services count as their own shield
   categories. The remaining distance to the phone's blocking
-  is cosmetic filtering (the next release) and the named
-  NF-1 residual (scriptlets, dynamic filtering).
+  was cosmetic filtering — closed by 1.5.0, below — and the
+  named NF-1 residual (scriptlets, dynamic filtering).
+- **Blocking depth II (1.5.0).** The lists' cosmetic rules
+  are compiled and applied in the page: ad elements are
+  hidden or collapsed the way the phone hides them, on
+  content added after load too, and the Shields panel counts
+  the hidden elements as their own labeled figure — separate
+  from blocked requests, which remain the only thing the
+  shield badge counts.
 - **Tab kinds:** Normal, Private (own in-memory engine context,
   wiped on close, writes nothing anywhere), and Tor.
 - **Tor is real and fail-closed — and since 1.0.3 it browses
@@ -243,6 +256,65 @@ against the Tor Project's published sum.
 ./gradlew packageDeb     # build/compose/binaries/main/deb/
 ./gradlew packageExe     # Windows only (see below)
 ```
+
+## 1.5.0 — Blocking depth II (Parity Release D)
+
+The fourth and final release of the Desktop Parity Program:
+the cosmetic half of the audit's item 7, completing the NF-1
+decomposition's user-visible work (uBlock Origin cannot run
+in the pinned JCEF binding, so its functions are reproduced
+piece by piece — 1.4.0 did the network half, this release
+does the in-page half):
+
+- **Cosmetic rules, compiled from the same lists.** A new
+  generator (`tools/generate_cosmetic.py`) compiles the
+  bundled lists' cosmetic rules into `resources/cosmetic/`:
+  47,201 compiled rows — 13,941 generic element-hiding
+  selectors, 27,630 host-scoped hide selectors (uBO entity
+  specs like `amazon.*` match across TLDs), 1,263 style
+  rules, 4,350 procedural chains, and 17 generic rules with
+  negated domains — with 1,383 `#@#` exceptions applied at
+  payload assembly, so an unhide rule suppresses exactly the
+  selector or chain it names, on exactly the hosts it names.
+- **Applied in the page, on live content too.** The host
+  injects a small engine script into every frame at load
+  start, gated on the tab's per-site Shields switch (the
+  same switch that gates network blocking; toggling it
+  un-hides or re-applies live). The script installs the
+  page's hide/style rules as a stylesheet, evaluates the
+  procedural chains (`:has-text`/`:contains`, `:has`/`:not`
+  chains, `:xpath`, `:upward`, `:matches-css`,
+  `:matches-attr`, `:matches-path` gates, and the
+  `:remove()`/`:style()`/`:remove-attr()`/`:remove-class()`
+  actions), and re-runs on DOM mutations, so elements a page
+  inserts after load are hidden too. The script counts the
+  elements it hides and reports the total back; the Shields
+  panel shows it as its own labeled row ("Page elements
+  hidden (cosmetic)") — the shield badge keeps counting
+  blocked requests only.
+- **The residual, counted and named — not dropped.**
+  Scriptlets (`##+js`, 10,428 rules) are not reproduced:
+  running list-supplied JavaScript in pages is a different
+  trust decision than hiding elements, and it stays part of
+  the standing NF-1 residual with dynamic filtering and the
+  `$redirect`/`$csp` options. Procedural chains that nest
+  one operator inside another operator's argument (129) and
+  chains using `:others()` or `:watch-attr` (69) are not
+  compiled; the About copy names them.
+
+**Parity close.** With this release the Desktop Parity
+Program (Releases A–D) is complete: the desktop pair looks
+and functions the same as the Android reference, engine
+difference notwithstanding — the owner's standard. The
+About panel's delta list now contains only: the find-count
+line (NF-2, the program's one engine-blocked item), the
+NF-1 residual line (scriptlets, dynamic filtering,
+`$redirect`/`$csp`, and the unimplemented procedural
+operators named above), the Tor fingerprint line (NF-3,
+shared with Android), the background-media line (NF-4,
+platform capability), and the credential-storage honesty
+note (unrelated to parity; it stays). Everything else in
+the audit's delta list was closed by Releases A–D.
 
 ## 1.4.0 — Blocking depth I (Parity Release C)
 
