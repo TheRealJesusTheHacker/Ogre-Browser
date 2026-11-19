@@ -1,4 +1,4 @@
-# Ogre Browser Desktop 1.2.0
+# Ogre Browser Desktop 1.3.0
 
 The desktop edition of Ogre Browser (Linux `.deb` and Windows
 `.exe`, shipped together as a pair — see "Windows" below). It is a real
@@ -68,7 +68,7 @@ pretend otherwise:
   the snapshot this build compiles from is the Android tree at
   that release, and it advances with each parity release. The
   shared unit suites run here too: the phone's current pins
-  plus the desktop pins — **192/192 green** at 1.2.0.
+  plus the desktop pins — **209/209 green** at 1.3.0.
 - **The toolbar is the phone's toolbar (1.2.0).** In both
   windows: the shield with its blocked-count badge, beside it
   the dedicated Favorites star — a navigation button to
@@ -97,6 +97,34 @@ pretend otherwise:
   affordance. In the Tor window the same two tabs ride an
   in-space, read-only Favorites surface whose taps load
   through Tor.
+- **Persistent tabs (1.3.0).** Your Normal and Tor tabs are
+  kept across leaving and closing the app, and restored on
+  the next launch — the same tab-session file format the
+  phone uses (only each tab's address and title are kept,
+  nothing else). **Private tabs are never kept**: they are
+  excluded from the file at three independent layers, so a
+  private tab cannot be written to disk or restored from it.
+  Restored Normal tabs load when you look at them (the
+  selected one at launch, the rest when selected); restored
+  Tor tabs sit in the tray as records and load only inside
+  the Tor window, after Tor is READY again — never before.
+  Clear-on-exit governs outright: while it is on, no session
+  is written and nothing is restored, and turning it on
+  deletes any kept session immediately.
+- **Home is the phone's Home (1.3.0).** The quick actions
+  are the phone's 2×2 icon tiles (New private tab / New Tor
+  tab / Favorites / History) with the family press motion;
+  below them, the first five favorites are listed as
+  tappable rows — on Normal tabs only, because a private or
+  Tor home never displays the saved list. The Tor window's
+  home carries the same tile form with Tor space's own
+  actions (New Tor tab and Favorites inside the space;
+  Settings and About hand back to the main window, as its
+  menu does). And when Ogre is not your default browser,
+  Home offers the choice once — a dismissible banner that
+  never appears while Ogre is the default and never
+  reappears after dismissal (the Settings section's
+  default-browser controls remain, unchanged).
 - **Tab kinds:** Normal, Private (own in-memory engine context,
   wiped on close, writes nothing anywhere), and Tor.
 - **Tor is real and fail-closed — and since 1.0.3 it browses
@@ -154,6 +182,10 @@ pretend otherwise:
 - All app data lives in one per-user directory:
   `~/.local/share/ogre-browser/` (XDG) — stores (JSON), engine
   profile/cache, JCEF install, Tor payload + daemon data.
+  The stores include the tab-session file 1.3.0 restores
+  from: it holds only the addresses and titles of Normal and
+  Tor tabs (Private tabs are never written to it), and it is
+  not kept at all while clear-on-exit is on.
   Downloads go to the XDG Downloads folder. The Tor session
   directory (`tor-session/` inside it) holds the two processes'
   sync files and the Tor window's own engine profile for one
@@ -185,6 +217,60 @@ against the Tor Project's published sum.
 ./gradlew packageDeb     # build/compose/binaries/main/deb/
 ./gradlew packageExe     # Windows only (see below)
 ```
+
+## 1.3.0 — Session & Home parity (Parity Release B)
+
+The second release of the Desktop Parity Program, closing
+the audit's items 5, 4 (Home half), 8 and 10, plus the Tor
+bootstrap-deadline alignment named in item 6:
+
+- **Tab persistence (item 5).** The shared tab-session
+  format (compiled here since Release A, with the desktop's
+  File-based IO twin) is wired: the controller persists on
+  every tab-model change through its publish choke point,
+  coalesced by the serialized form, and restores at launch
+  before any browser exists — merging a surviving Tor child
+  write-back (a crashed run's `tor-session-live.json`) over
+  the session's Tor slice before the stale session directory
+  is wiped, exactly as the phone merges its handoff.
+  Clear-on-exit governance is the phone's: no write, no
+  restore, delete-on-toggle, delete-at-shutdown.
+- **Home favorites section (item 4).** Home lists the first
+  five favorites as tappable rows, suppressed on ephemeral
+  (Private/Tor) homes. Import/export needed no work (at
+  parity since 1.1.0, Chromium JSON besides). The favorites
+  bar under the omnibox — a desktop surface the phone does
+  not have — is unchanged.
+- **Quick-action tiles (item 8).** Both Home surfaces carry
+  the phone's tile form (icon tiles, 2×2, the M-01 press
+  sink on the family ease, resolved through the desktop's
+  own reduced-motion switch). The Tor home's tiles are Tor
+  space's own set; there is no History tile there because
+  Tor tabs write no history. The Ogre mark's living
+  treatment is untouched.
+- **Default-browser banner (item 10).** Home gains the
+  phone's dismissible banner, decided by the phone's own
+  decision object — `data/DefaultBrowser.kt` now compiles
+  here from the same snapshot (its pins ride the suite) —
+  driven by the desktop helper's read-back-verified status,
+  with dismissal persisted in the desktop settings. The
+  registration machinery itself was already complete
+  (Linux xdg set + read-back verify; the honest Windows
+  Settings route).
+- **Tor bootstrap deadline (item 6 delta).** 120 s → 90 s,
+  the phone's own deadline, so both editions give a slow
+  network the same time before reporting failure.
+
+The shared-sources snapshot anchor does **not** move in
+this release (still Android 1.3.6 / bab2aae). Android
+1.3.7's only shared-file delta is ChromeLogic's chrome-bar
+composition (item 1, closed here in 1.2.0); nothing in it
+touches items 4, 5, 8 or 10. Full desktop suite at this
+release: **209/209** (the 192 of 1.2.0, the shared
+default-browser pins, and the new session/Home pins —
+including file-level proof that a private tab never reaches
+the session file's bytes and a NORMAL+TOR restore
+round-trip).
 
 ## 1.2.0 — Chrome parity (Parity Release A)
 

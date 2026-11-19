@@ -130,7 +130,13 @@ class DesktopTorManager(
             }
             control = ctl
             stage = TorFailureStage.BROADCAST_WAIT
-            val deadline = System.currentTimeMillis() + 120_000
+            // Bootstrap deadline: 90 s — the phone's own
+            // BOOTSTRAP_DEADLINE_MS (TorManager), aligned in
+            // 1.3.0 per the parity audit's item 6 named delta.
+            // Neither number is more fail-closed in effect (both
+            // end FAILED with detail); the two editions now give
+            // a slow network the same time before saying so.
+            val deadline = System.currentTimeMillis() + 90_000
             var lastProbeAt = 0L
             while (active(gen)) {
                 val progress = ctl.bootstrapProgress()
@@ -154,7 +160,7 @@ class DesktopTorManager(
                 }
                 if (now > deadline) {
                     throw TorControlException(
-                        "No circuit after 120 s (last bootstrap progress: " +
+                        "No circuit after 90 s (last bootstrap progress: " +
                             (if (bootstrap >= 0) "$bootstrap%" else "none reported") + ")",
                     )
                 }

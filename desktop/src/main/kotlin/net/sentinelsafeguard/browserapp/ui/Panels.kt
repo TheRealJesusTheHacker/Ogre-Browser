@@ -608,7 +608,7 @@ private fun SettingsPanel(controller: BrowserController) {
         Switch(
             checked = controller.settings.clearOnExit,
             onCheckedChange = {
-                controller.settings.clearOnExit = it
+                controller.setClearOnExit(it)
                 tick++
             },
         )
@@ -728,7 +728,7 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.2.0"),
+            Strings.fmt("dt_about_version", "1.3.0"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )

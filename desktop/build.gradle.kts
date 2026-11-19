@@ -9,7 +9,7 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Ogre Browser Desktop 1.2.0 — Compose Multiplatform port of the Ogre
+// Ogre Browser Desktop 1.3.0 — Compose Multiplatform port of the Ogre
 // Browser Android app.
 //
 // THE ENGINE FACT (see README.md for the full evaluation): GeckoView
@@ -25,7 +25,7 @@ plugins {
 // ---------------------------------------------------------------------------
 
 group = "net.sentinelsafeguard.browserapp"
-version = "1.2.0"
+version = "1.3.0"
 
 val jcefVersion = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
 
@@ -51,6 +51,14 @@ val sharedMain = listOf(
     // split the audit's item 5 prescribes.
     "data/Recommendations.kt",
     "data/SessionPersistence.kt",
+    // Parity Release B (Desktop 1.3.0), item 10: the Home
+    // default-browser banner's decision object — pure, no
+    // Android types (the platform facts are gathered by the
+    // desktop's own DefaultBrowserHelper; this object only
+    // decides, exactly as on the phone). The file already sits
+    // in the synced snapshot tree; this release starts
+    // COMPILING it here — the snapshot anchor does not move.
+    "data/DefaultBrowser.kt",
     "data/SiteSettings.kt",
     "tor/TorLogic.kt",
     "tor/TorFailure.kt",
@@ -77,6 +85,9 @@ val sharedTests = listOf(
     "ToolbarLogicTest.kt",
     "RecommendationsTest.kt",
     "SessionPersistenceTest.kt",
+    // Parity Release B (Desktop 1.3.0), item 10: the banner
+    // decision pins ride the newly compiled DefaultBrowser.kt.
+    "DefaultBrowserTest.kt",
     "SiteSettingsTest.kt",
     "TorConnectionsTest.kt",
     "TorLogicTest.kt",
@@ -355,7 +366,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
-            packageVersion = "1.2.0"
+            packageVersion = "1.3.0"
             description = "Ogre Browser — privacy-first desktop browser from Sentinel Safeguard LLC"
             vendor = "Sentinel Safeguard LLC"
             // The package icon is the PHONE launcher icon (green

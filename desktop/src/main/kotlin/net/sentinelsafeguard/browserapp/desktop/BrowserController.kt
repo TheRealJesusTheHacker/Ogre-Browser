@@ -13,6 +13,8 @@ import net.sentinelsafeguard.browserapp.data.DownloadState
 import net.sentinelsafeguard.browserapp.data.DownloadsStore
 import net.sentinelsafeguard.browserapp.data.HistoryStore
 import net.sentinelsafeguard.browserapp.data.JsonFile
+import net.sentinelsafeguard.browserapp.data.SessionFile
+import net.sentinelsafeguard.browserapp.data.SessionPersistence
 import net.sentinelsafeguard.browserapp.data.SettingsStore
 import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
@@ -90,6 +92,19 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
     val tabStore = TabStore()
     val shields = ShieldCounts()
 
+    /** The tab session file (1.3.0, parity item 5): the desktop
+     *  twin of the phone's filesDir/tab-session.json, living with
+     *  the other JSON stores. Written on every tab-model change
+     *  through [persistSession]; read once at launch through
+     *  [restorePersistedSession]. */
+    private val sessionFile = File(dirs.storesDir, SessionFile.FILE_NAME)
+
+    /** The last serialized session actually written — the
+     *  coalescing key (the phone's publish() discipline): tab
+     *  mutations republish constantly, but only a change to the
+     *  persisted projection (id/kind/url/title/selected) writes. */
+    private var lastPersistedSessionJson: String? = null
+
     val host = CefHost(EngineConfig.main(dirs), this)
     val tor = DesktopTorManager(dirs) { onTorTransportLost() }
 
@@ -150,12 +165,18 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
             File(dirs.cefRoot, "cache").deleteRecursively()
             desktopSettings.cacheWipePending = false
         }
+        // Persistent tabs (1.3.0, parity item 5): restore BEFORE
+        // the stale Tor session directory below is wiped — the
+        // launch read merges a surviving tor-session-live.json
+        // (a crashed run's child write-back) over the session
+        // file's Tor slice, exactly as the phone merges its
+        // tor-session.json handoff.
+        restorePersistedSession()
         // A crashed previous run can leave a Tor session
         // directory behind (sync files, a dead child's profile).
         // Tor storage never outlives its session, so a stale
         // session directory is wiped at startup.
         runCatching { dirs.torSessionDir.deleteRecursively() }
-        tabStore.open(TabKind.NORMAL)
         bump()
     }
 
@@ -174,6 +195,92 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
 
     private fun bump() {
         tabsTick++
+        persistSession()
+    }
+
+    // -- persistent tabs (1.3.0, parity item 5) ---------------------
+    //
+    // The session file mirrors the TabStore's NORMAL + TOR tabs
+    // (the shared SessionPersistence format; PRIVATE is dropped
+    // by the serializer, the parser, and the store — three
+    // layers, as on the phone). bump() is this controller's
+    // publish choke point — every tab mutation flows through it
+    // (open/close/select/reopen, URL and title updates from
+    // engine events, Tor live imports) — so persisting there is
+    // write-on-every-change by construction, coalesced by the
+    // serialized form: loading/progress/shield republishes do
+    // not change the persisted projection and write nothing.
+
+    private fun persistSession() {
+        if (!SessionPersistence.shouldPersist(settings.clearOnExit)) {
+            // Clear-on-exit ON: no session file is kept at all.
+            // The file is deleted when the setting toggles on,
+            // again at launch, and at shutdown; this branch
+            // simply never writes one.
+            lastPersistedSessionJson = null
+            return
+        }
+        val json = SessionPersistence.serialize(tabStore.tabs, tabStore.selectedId)
+        if (json == lastPersistedSessionJson) return
+        SessionFile.writeSerialized(sessionFile, json)
+        lastPersistedSessionJson = json
+    }
+
+    /** Launch restore, run in init BEFORE any browser exists:
+     *  records the persisted tabs into the TabStore. Restored
+     *  NORMAL tabs load through the desktop's own ensure path —
+     *  the selected tab's viewport effect creates its browser
+     *  with its URL, and selecting any other restored tab does
+     *  the same (selectTab -> ensureBrowser) — the desktop's
+     *  lazy browser model applied to restored records. Restored
+     *  TOR tabs are records only: no load is attempted for them
+     *  here; their pages live in the Tor child, spawned by
+     *  syncTorGate the moment the transport is READY, carrying
+     *  exactly these records. With clear-on-exit ON, nothing
+     *  restores and any session file is wiped. With nothing
+     *  persisted, the historical fresh start (one blank normal
+     *  tab) is unchanged. */
+    private fun restorePersistedSession() {
+        if (!SessionPersistence.shouldRestore(settings.clearOnExit)) {
+            SessionFile.delete(sessionFile)
+            lastPersistedSessionJson = null
+            tabStore.open(TabKind.NORMAL)
+            return
+        }
+        val persisted = SessionFile.readForLaunch(
+            sessionFile,
+            File(dirs.torSessionDir, TorProcessHost.LIVE_FILE),
+        )
+        if (persisted.tabs.isEmpty()) {
+            tabStore.open(TabKind.NORMAL)
+            return
+        }
+        tabStore.restoreSession(persisted.tabs, persisted.selectedId)
+        if (tabStore.tabs.none { it.kind == TabKind.NORMAL }) {
+            // A Tor-only restore still lands the user on a
+            // usable browser: add the blank home tab, then put
+            // the selection back on the restored choice (a Tor
+            // tab record, if that is what was selected).
+            val preferred = tabStore.selectedId
+            tabStore.open(TabKind.NORMAL)
+            if (preferred != null) tabStore.select(preferred)
+        }
+    }
+
+    /** The clear-on-exit switch (Settings): turning it ON wipes
+     *  any persisted tab session immediately — the setting's
+     *  promise is that browsing state is cleared, and a session
+     *  file kept on disk would quietly break it. Turning it OFF
+     *  resumes persistence from the current tabs. (The phone's
+     *  setClearOnExit, carried to this controller.) */
+    fun setClearOnExit(value: Boolean) {
+        settings.clearOnExit = value
+        if (value) {
+            SessionFile.delete(sessionFile)
+            lastPersistedSessionJson = null
+        } else {
+            persistSession()
+        }
     }
 
     private fun toast(text: String) {
@@ -710,6 +817,19 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
             history.clear()
             runCatching { host.clearGlobalCookies() }
             desktopSettings.cacheWipePending = true
+            // Clear-on-exit (1.3.0): the persisted tab session is
+            // browsing state too — no file outlives a run the
+            // setting governed. (Persistence was already
+            // suppressed while ON; this covers a file written
+            // before a mid-run toggle.)
+            SessionFile.delete(sessionFile)
+            lastPersistedSessionJson = null
+        } else {
+            // Backstop flush (the phone's onStop/onCleared twin):
+            // normally a no-op — bump() already persisted every
+            // change — but a final state can never be lost to an
+            // unusual exit path.
+            persistSession()
         }
         // The Tor child exits before the daemon dies (the same
         // ordering as stopTor — the browsing process never

@@ -21,6 +21,16 @@ class DesktopSettings(private val store: JsonFile) {
             store.write(store.read().put("reduceMotion", value))
         }
 
+    /** Set when the owner dismisses the Home default-browser
+     *  banner (1.3.0, parity item 10): the banner never reappears
+     *  after dismissal (the shared DefaultBrowser rule), and it
+     *  never appears while Ogre is the default. */
+    var defaultBrowserBannerDismissed: Boolean
+        get() = store.read().optBoolean("defaultBrowserBannerDismissed", false)
+        set(value) {
+            store.write(store.read().put("defaultBrowserBannerDismissed", value))
+        }
+
     /** Set by Clear Browsing Data: CEF exposes no live cache-clear
      *  call to JCEF, so the disk cache is deleted at the next start
      *  (before the engine initializes) and this flag is consumed.

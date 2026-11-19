@@ -89,9 +89,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.VpnKey
+import net.sentinelsafeguard.browserapp.data.DefaultBrowser
 import net.sentinelsafeguard.browserapp.desktop.BrowserController
+import net.sentinelsafeguard.browserapp.desktop.DefaultState
 import net.sentinelsafeguard.browserapp.desktop.Panel
 import net.sentinelsafeguard.browserapp.desktop.Strings
+import net.sentinelsafeguard.browserapp.tabs.PrivacyRules
 import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tabs.TabState
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
@@ -974,6 +979,57 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
                 color = SentinelGreen,
             )
         }
+        // The default-browser banner (1.3.0, parity item 10):
+        // the phone's Home offer, under the SHARED decision
+        // (DefaultBrowser.shouldShowHomeBanner) — shown only
+        // when Ogre is not the default and the owner has not
+        // dismissed it; never while default, never again after
+        // dismissal. The platform facts come from the desktop's
+        // own helper (the Settings section's machinery): the
+        // status is read once per window session and refreshed
+        // after a set attempt, exactly as the Settings panel
+        // keeps its own copy.
+        var defaultStatus by remember {
+            mutableStateOf(controller.defaultBrowser.status())
+        }
+        var bannerDismissed by remember {
+            mutableStateOf(controller.desktopSettings.defaultBrowserBannerDismissed)
+        }
+        if (DefaultBrowser.shouldShowHomeBanner(
+                isDefault = defaultStatus.state == DefaultState.IS_DEFAULT,
+                dismissed = bannerDismissed,
+            )
+        ) {
+            Spacer(Modifier.height(16.dp))
+            Column(
+                Modifier.width(560.dp).clip(RoundedCornerShape(12.dp))
+                    .background(SentinelContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    Strings.get("home_default_browser_banner"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    // Explicit, like every other Home text here:
+                    // this Column paints its own background (it is
+                    // not a Surface), so an uncolored Text would
+                    // fall back to the default content color and
+                    // render dark-on-dark — the phone's 1.0.0
+                    // title bug, caught by this release's packaged
+                    // proof screenshot.
+                    color = SentinelText,
+                )
+                Row {
+                    TextButton(onClick = {
+                        controller.defaultBrowser.setAsDefault()
+                        defaultStatus = controller.defaultBrowser.status()
+                    }) { Text(Strings.get("default_browser_set_button")) }
+                    TextButton(onClick = {
+                        controller.desktopSettings.defaultBrowserBannerDismissed = true
+                        bannerDismissed = true
+                    }) { Text(Strings.get("dismiss")) }
+                }
+            }
+        }
         Spacer(Modifier.height(22.dp))
         Surface(
             shape = RoundedCornerShape(50),
@@ -1012,18 +1068,93 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
             }
         }
         Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { controller.newTab(TabKind.PRIVATE) }) {
-                Text(Strings.get("menu_new_private_tab"))
+        // Quick actions (1.3.0, parity item 8): the phone's
+        // tile form — a 2x2 grid of icon tiles with the family
+        // press motion — replacing the row of text buttons this
+        // surface carried through 1.2.0. Same four actions, same
+        // order as the phone: New private tab / New Tor tab /
+        // Favorites / History.
+        Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeQuickActionTile(
+                    icon = Icons.Filled.VisibilityOff,
+                    label = Strings.get("menu_new_private_tab"),
+                    reduced = controller.desktopSettings.reduceMotion,
+                    onClick = { controller.newTab(TabKind.PRIVATE) },
+                    modifier = Modifier.weight(1f),
+                )
+                HomeQuickActionTile(
+                    icon = Icons.Filled.VpnKey,
+                    label = Strings.get("menu_new_tor_tab"),
+                    reduced = controller.desktopSettings.reduceMotion,
+                    onClick = { controller.newTab(TabKind.TOR) },
+                    modifier = Modifier.weight(1f),
+                )
             }
-            OutlinedButton(onClick = { controller.newTab(TabKind.TOR) }) {
-                Text(Strings.get("menu_new_tor_tab"))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeQuickActionTile(
+                    icon = Icons.Filled.Star,
+                    label = Strings.get("menu_bookmarks"),
+                    reduced = controller.desktopSettings.reduceMotion,
+                    onClick = { controller.panel = Panel.FAVORITES },
+                    modifier = Modifier.weight(1f),
+                )
+                HomeQuickActionTile(
+                    icon = Icons.Filled.History,
+                    label = Strings.get("menu_history"),
+                    reduced = controller.desktopSettings.reduceMotion,
+                    onClick = { controller.panel = Panel.HISTORY },
+                    modifier = Modifier.weight(1f),
+                )
             }
-            OutlinedButton(onClick = { controller.panel = Panel.FAVORITES }) {
-                Text(Strings.get("menu_bookmarks"))
-            }
-            OutlinedButton(onClick = { controller.panel = Panel.HISTORY }) {
-                Text(Strings.get("menu_history"))
+        }
+        // Favorites on Home (1.3.0, parity item 4): the first
+        // five favorites as tappable rows — tapping one opens
+        // it in this tab — on non-ephemeral tabs only: a
+        // private or Tor home never displays the saved list
+        // (the phone's rule, PrivacyRules.isEphemeral).
+        val homeFavorites = controller.bookmarks.all
+        if (!PrivacyRules.isEphemeral(tab.kind) && homeFavorites.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Column(Modifier.width(560.dp)) {
+                Text(
+                    Strings.get("bookmarks_title"),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ChromeLogic.HomeTitleColor,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                homeFavorites.take(5).forEach { favorite ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { controller.load(tab, favorite.url) }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Star, null,
+                            tint = SentinelGreen, modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                favorite.title.ifBlank { favorite.url },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SentinelText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                UrlLogic.hostOf(favorite.url).ifBlank { favorite.url },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SentinelMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

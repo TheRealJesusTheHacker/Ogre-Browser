@@ -25,13 +25,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -820,6 +823,52 @@ private fun TorHomeSurface(controller: TorWindowController, tab: TabState) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        // Quick actions (1.3.0, parity item 8): the Tor home
+        // gains its tiles — the same 2x2 tile form as the main
+        // Home, carrying the TOR SPACE's own action set (the
+        // destinations its 3-dot menu carries, plus the space's
+        // primary action): New Tor tab and Favorites act
+        // in-space; Settings and About hand back to the main
+        // window over the surface-request channel, exactly as
+        // the menu's entries do. There is deliberately no
+        // History tile (Tor tabs write no history — there is
+        // nothing honest to show) and no New private tab tile
+        // (not a Tor-space concept).
+        Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeQuickActionTile(
+                    icon = Icons.Filled.VpnKey,
+                    label = Strings.get("menu_new_tor_tab"),
+                    reduced = controller.desktopSettings.reduceMotion,
+                    onClick = { controller.newTab() },
+                    modifier = Modifier.weight(1f),
+                )
+                HomeQuickActionTile(
+                    icon = Icons.Filled.Star,
+                    label = Strings.get("menu_bookmarks"),
+                    reduced = controller.desktopSettings.reduceMotion,
+                    onClick = { controller.showFavorites() },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeQuickActionTile(
+                    icon = Icons.Filled.Settings,
+                    label = Strings.get("menu_settings"),
+                    reduced = controller.desktopSettings.reduceMotion,
+                    onClick = { controller.requestSurface(ToolbarDestination.SETTINGS) },
+                    modifier = Modifier.weight(1f),
+                )
+                HomeQuickActionTile(
+                    icon = Icons.Filled.Info,
+                    label = Strings.get("dt_menu_about"),
+                    reduced = controller.desktopSettings.reduceMotion,
+                    onClick = { controller.requestSurface(ToolbarDestination.ABOUT) },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
