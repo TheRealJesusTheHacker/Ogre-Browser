@@ -366,7 +366,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
-            packageVersion = "1.4.0"
+            packageVersion = "1.5.0"
             description = "Ogre Browser — privacy-first desktop browser from Sentinel Safeguard LLC"
             vendor = "Sentinel Safeguard LLC"
             // The package icon is the PHONE launcher icon (green
