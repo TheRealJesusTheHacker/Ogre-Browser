@@ -59,6 +59,7 @@ import net.sentinelsafeguard.browserapp.desktop.BrowserController
 import net.sentinelsafeguard.browserapp.desktop.Panel
 import net.sentinelsafeguard.browserapp.desktop.Strings
 import net.sentinelsafeguard.browserapp.engine.Blocklist
+import net.sentinelsafeguard.browserapp.engine.FilterRules
 import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tabs.TabState
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
@@ -186,6 +187,31 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
         Text(Strings.get("dt_shields_category_domains"), style = MaterialTheme.typography.bodyMedium)
         Text(domains.toString(), style = MaterialTheme.typography.bodyMedium)
     }
+    // The ETP list categories (1.4.0): rows appear only when the
+    // category has actually blocked something on this tab — a
+    // zero row would claim a surface the tab never exercised.
+    val fingerprinting =
+        controller.shields.categoriesFor(tab.id)[FilterRules.CATEGORY_FINGERPRINTING] ?: 0
+    if (fingerprinting > 0) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                Strings.get("dt_shields_category_fingerprinting"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(fingerprinting.toString(), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    val cryptomining =
+        controller.shields.categoriesFor(tab.id)[FilterRules.CATEGORY_CRYPTOMINING] ?: 0
+    if (cryptomining > 0) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                Strings.get("dt_shields_category_cryptomining"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(cryptomining.toString(), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
     NoteText(Strings.get("shields_counts_note"))
     HorizontalDivider()
     Row(
@@ -219,7 +245,7 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
         )
     }
     HorizontalDivider()
-    NoteText(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size)))
+    NoteText(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size), "%,d".format(FilterRules.ruleCount)))
     NoteText(Strings.get("dt_cookies_note"))
     NoteText(Strings.get("dt_https_note"))
 }
@@ -728,14 +754,14 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.3.0"),
+            Strings.fmt("dt_about_version", "1.4.0"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )
     }
     Spacer(Modifier.height(8.dp))
     AboutRow(Strings.fmt("dt_about_engine", "152.0.7977.83", "152.0.6"))
-    AboutRow(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size)))
+    AboutRow(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size), "%,d".format(FilterRules.ruleCount)))
     AboutRow(Strings.get("dt_about_no_etp"))
     AboutRow(Strings.get("dt_about_find_count"))
     AboutRow(Strings.get("dt_about_no_background_media"))

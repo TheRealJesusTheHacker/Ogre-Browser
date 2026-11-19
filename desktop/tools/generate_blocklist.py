@@ -5,8 +5,11 @@ Source: the filter lists BUNDLED with the Android edition's uBlock
 Origin 1.76.0 tree (app/src/main/assets/extensions/ublock-origin) —
 the same lists, applied on desktop as domain-level request blocking
 (the desktop engine does not run uBlock; see desktop/README.md for
-the exact claim). Only host-anchored rules (||domain^...) are
+the exact claim). Only host-wide rules (||domain^...) are
 extracted; @@ exception rules for the same hosts remove them.
+Scoped rules (paths, types, $domain=, scoped exceptions) are
+compiled by generate_rules.py into rules.tsv and enforced by the
+desktop rule engine (Desktop 1.4.0).
 
 Regenerate: python3 desktop/tools/generate_blocklist.py
 Output:     desktop/src/main/resources/blocklist/domains.txt
@@ -35,7 +38,14 @@ def extract(line):
     scoped to one path (||mozilla.org/page/pixel.gif blocks a
     pixel, not mozilla.org) and extracting the host would block a
     whole domain the list never named — so path rules are skipped,
-    as are wildcard hosts.
+    as are wildcard hosts. An optioned host-wide rule
+    (||host^$third-party) still lands here: the flat list is the
+    fast path and keeps the behavior every desktop release
+    through 1.3.0 shipped. Since 1.4.0 the SAME rule is also
+    compiled into rules.tsv (generate_rules.py), and scoped
+    exceptions there are honored over this flat list at runtime —
+    the granularity is added by the rule engine, never by
+    weakening this file.
     """
     if not line.startswith("||"):
         return None
@@ -98,7 +108,8 @@ def main():
         for rel in SOURCES:
             f.write(f"#   {rel} (+{per_source[rel]} hosts)\n")
         f.write(f"# Exception rules (@@) removed {len(removed)} hosts. Total blocked hosts: {len(blocked)}\n")
-        f.write("# Applied as domain-level request blocking only (no cosmetic/scriptlet rules).\n")
+        f.write("# Applied as domain-level request blocking (host-wide rules; scoped\n")
+        f.write("# rules and exceptions are added by rules.tsv — see generate_rules.py).\n")
         for d in sorted(blocked):
             f.write(d + "\n")
     print(f"blocked={len(blocked)} exceptions_removed={len(removed)}")

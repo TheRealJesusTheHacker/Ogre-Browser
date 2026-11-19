@@ -1,4 +1,4 @@
-# Ogre Browser Desktop 1.3.0
+# Ogre Browser Desktop 1.4.0
 
 The desktop edition of Ogre Browser (Linux `.deb` and Windows
 `.exe`, shipped together as a pair — see "Windows" below). It is a real
@@ -27,19 +27,35 @@ verified with `javap` on the real jars, not from documentation):
 Chromium via JCEF is **not** GeckoView, and this edition does not
 pretend otherwise:
 
-- **Blocking is domain-level.** Requests to listed tracker/ad
-  domains are cancelled before they load, using a list of 99,790
-  hosts generated from the *same* filter lists the Android
-  edition bundles with uBlock Origin (EasyList, EasyPrivacy,
-  uBlock's lists, URLHaus — host-wide rules only). There is **no
-  cosmetic filtering, no scriptlet injection, and no per-element
-  blocking**: this is not uBlock Origin, and the app's own About
-  and Shields surfaces say exactly that.
-- **No Enhanced Tracking Protection.** The GeckoView ETP suite
-  (fingerprinting resistance, query-parameter stripping, bounce
-  protection, GPC) has no equivalent here. What exists instead:
-  domain blocking (above), third-party cookies refused while a
-  site's protection is on, and HTTPS upgrades with no fallback.
+- **Blocking is network-rule based (deepened in 1.4.0).**
+  Requests are judged per request against the *same* filter
+  lists the Android edition bundles with uBlock Origin
+  (EasyList, EasyPrivacy, uBlock's lists, URLHaus): 99,790
+  blocked domains as the flat fast path, plus 134,170 compiled
+  path-scoped and typed rules — a rule for one ad script on a
+  host blocks that script, not the host; a `$script`-only rule
+  blocks scripts, not images — with scoped exceptions
+  (`@@||host/path…`) honored at the same granularity, including
+  over the flat domain list. Fingerprinting and cryptomining
+  services are blocked and counted as their own shield
+  categories. What is still **not** here: **cosmetic
+  filtering** (hiding the elements ads live in — that is the
+  next release), scriptlet injection, and dynamic filtering —
+  this is not uBlock Origin, and the app's own About and
+  Shields surfaces say exactly that.
+- **Enhanced Tracking Protection, reproduced piece by piece.**
+  GeckoView's ETP suite has no desktop equivalent, so its
+  parts are rebuilt individually: query-parameter stripping
+  (tracking parameters — fbclid, gclid, the utm_* family, and
+  the lists' own 232 `$removeparam` directives — are removed
+  from addresses before pages load), the Global Privacy
+  Control signal (the `Sec-GPC` header on every request and
+  `navigator.globalPrivacyControl`), fingerprinting and
+  cryptomining blocking (above), third-party cookies refused
+  while a site's protection is on, and HTTPS upgrades with no
+  fallback. **Not reproduced:** bounce/redirect tracking
+  protection — that part of ETP is named here as a remainder,
+  not silently claimed.
 - **HTTPS posture:** main-frame `http://` navigations are
   upgraded to `https://` before anything loads; if the secure
   version fails, the load fails — there is no silent fallback.
@@ -68,7 +84,7 @@ pretend otherwise:
   the snapshot this build compiles from is the Android tree at
   that release, and it advances with each parity release. The
   shared unit suites run here too: the phone's current pins
-  plus the desktop pins — **209/209 green** at 1.3.0.
+  plus the desktop pins — **229/229 green** at 1.4.0.
 - **The toolbar is the phone's toolbar (1.2.0).** In both
   windows: the shield with its blocked-count badge, beside it
   the dedicated Favorites star — a navigation button to
@@ -125,6 +141,16 @@ pretend otherwise:
   never appears while Ogre is the default and never
   reappears after dismissal (the Settings section's
   default-browser controls remain, unchanged).
+- **Blocking depth I (1.4.0).** The desktop's request
+  blocking now runs the lists' network rules, not just their
+  host names: path-scoped and typed rules fire at the
+  granularity the lists wrote them, scoped exceptions unblock
+  exactly what they name, tracking parameters are stripped
+  from addresses, the GPC signal is sent, and fingerprinting
+  / cryptomining services count as their own shield
+  categories. The remaining distance to the phone's blocking
+  is cosmetic filtering (the next release) and the named
+  NF-1 residual (scriptlets, dynamic filtering).
 - **Tab kinds:** Normal, Private (own in-memory engine context,
   wiped on close, writes nothing anywhere), and Tor.
 - **Tor is real and fail-closed — and since 1.0.3 it browses
@@ -217,6 +243,50 @@ against the Tor Project's published sum.
 ./gradlew packageDeb     # build/compose/binaries/main/deb/
 ./gradlew packageExe     # Windows only (see below)
 ```
+
+## 1.4.0 — Blocking depth I (Parity Release C)
+
+The third release of the Desktop Parity Program: the network
+half of the audit's item 7, and of the NF-1 decomposition (the
+course adopted under the owner's standard — uBlock Origin
+cannot run in the pinned JCEF binding, so its functions are
+reproduced piece by piece):
+
+- **Scoped network rules.** A new generator
+  (`tools/generate_rules.py`) compiles the bundled lists'
+  path-scoped and typed `||` rules and their scoped `@@`
+  exceptions into `resources/blocklist/rules.tsv` (134,170
+  rules), indexed by host in a new engine (`FilterRules`) that
+  decides every request in the CEF resource handler at the
+  lists' own granularity: path, resource type, first/third
+  party, `$domain=`, `$method=`, `$important` precedence, and
+  `$badfilter` twins removed at generation. The flat domain
+  list (99,790 hosts, byte-identical to 1.3.0's) remains the
+  fast path underneath; a scoped exception is honored over it,
+  as the lists intend.
+- **Query-parameter stripping.** Main-frame addresses are
+  stripped of tracking parameters before load — the built-in
+  click ids (fbclid, gclid, msclkid, …), the whole utm_*
+  family, and the lists' own 232 `$removeparam` directives —
+  in the navigation funnel both processes share, with the
+  standing loopback/.onion exemptions.
+- **Global Privacy Control.** Every request carries
+  `Sec-GPC: 1`, and each document gets
+  `navigator.globalPrivacyControl === true` at load start —
+  the same signal the phone's runtime sends.
+- **Fingerprinting / cryptomining categories.** The ETP
+  list-based categories are folded in as shield categories of
+  their own: a reviewed set of fingerprinting-service and
+  browser-mining-service hosts named by the bundled lists'
+  own rules (verified at generation — a host that is not
+  named by a rule, or not blocked, fails the build of the
+  data files). Blocked counts stay honest: a blocked request
+  counts once, under its host's category.
+- **Not in this release:** cosmetic filtering (Release D),
+  and the NF-1 residual — scriptlets, dynamic filtering,
+  `$redirect`/`$csp` response-shaping (redirect rules are
+  compiled as blocks: the request never reaches the network
+  either way; CSP-injection rules are not reproduced).
 
 ## 1.3.0 — Session & Home parity (Parity Release B)
 

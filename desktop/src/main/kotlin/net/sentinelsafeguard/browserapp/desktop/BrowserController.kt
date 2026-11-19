@@ -18,7 +18,6 @@ import net.sentinelsafeguard.browserapp.data.SessionPersistence
 import net.sentinelsafeguard.browserapp.data.SettingsStore
 import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
-import net.sentinelsafeguard.browserapp.engine.Blocklist
 import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.engine.CefHostEvents
 import net.sentinelsafeguard.browserapp.engine.EngineConfig
@@ -953,8 +952,8 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         bump()
     }
 
-    override fun onRequestBlocked(tabId: String) {
-        shields.onBlocked(tabId, Blocklist.CATEGORY_DOMAIN)
+    override fun onRequestBlocked(tabId: String, category: Int) {
+        shields.onBlocked(tabId, category)
         bump()
     }
 

@@ -10,7 +10,8 @@
 #   thirdparties/easylist/easyprivacy.txt (+47443 hosts)
 #   thirdparties/urlhaus-filter/urlhaus-filter-online.txt (+0 hosts)
 # Exception rules (@@) removed 0 hosts. Total blocked hosts: 99790
-# Applied as domain-level request blocking only (no cosmetic/scriptlet rules).
+# Applied as domain-level request blocking (host-wide rules; scoped
+# rules and exceptions are added by rules.tsv — see generate_rules.py).
 0.0.0.0
 0.0.0.1
 0.myikas.com

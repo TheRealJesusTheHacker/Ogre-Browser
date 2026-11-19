@@ -93,6 +93,13 @@ import javax.swing.SwingUtilities
 // Blocking, HTTPS upgrade, cookie policy and downloads are
 // decided in the CEF handlers below; every number the UI shows
 // comes from an actual handler event, never from a guess.
+// Blocking is two-layer since 1.4.0: the scoped rule engine
+// (FilterRules — path/typed/party/domain rules + scoped
+// exceptions from the bundled lists) speaks first, the flat
+// host list (Blocklist) second; the same handlers strip
+// tracking parameters from main-frame addresses (ParamStrip)
+// and send the Global Privacy Control signal (Sec-GPC header
+// on every request + the navigator property at load start).
 // ---------------------------------------------------------------------------
 
 enum class ShortcutAction {
@@ -109,7 +116,10 @@ interface CefHostEvents {
     fun onTabLoadEnd(tabId: String)
     fun onTabError(tabId: String, message: String)
     fun onTabStatus(tabId: String, text: String)
-    fun onRequestBlocked(tabId: String)
+    /** A request was blocked for [tabId]; [category] is the
+     *  shield category it counts under (Blocklist.CATEGORY_DOMAIN
+     *  or a FilterRules category — fingerprinting/cryptomining). */
+    fun onRequestBlocked(tabId: String, category: Int)
     fun isProtectionOn(tabId: String): Boolean
     fun onPopup(sourceTabId: String, targetUrl: String)
     fun onAuth(tabId: String, host: String, realm: String, callback: CefAuthCallback)
@@ -706,21 +716,24 @@ class CefHost(
     }
 
     /** The blocking decision, shared by the navigation hook and
-     *  the resource hook. Decided from the REQUEST URL against
-     *  the bundled blocklist ONLY — tab identity is used solely
-     *  to attribute the count and to honor that tab's per-site
-     *  protection choice. An identity miss FAILS CLOSED for a
-     *  listed domain: the block stands and the count lands in
-     *  the unattributed bucket (the controller's protection
+     *  the resource hook (1.4.0: decided by the scoped rule
+     *  engine first, then the flat host list). Tab identity is
+     *  used solely to attribute the count and to honor that tab's
+     *  per-site protection choice. An identity miss FAILS CLOSED
+     *  for a listed request: the block stands and the count lands
+     *  in the unattributed bucket (the controller's protection
      *  lookup defaults to ON for an unknown tab). Returns the
-     *  tab id to count under when the request must be blocked,
-     *  or null when it may proceed. */
+     *  (tab id, shield category) to count when the request must
+     *  be blocked, or null when it may proceed. */
     private fun blockedCountTab(
-        browser: CefBrowser, url: String?, topLevelNavigation: Boolean = false,
-    ): String? {
+        browser: CefBrowser, url: String?,
+        type: FilterRules.ReqType, pageHost: String,
+        method: String, topLevelNavigation: Boolean = false,
+    ): Pair<String, Int>? {
         val host = UrlLogic.hostOf(url ?: "")
         if (host.isEmpty()) return null
-        if (!Blocklist.isBlocked(host)) return null
+        val tabId = tabIdFor(browser) ?: UNATTRIBUTED_TAB
+        if (!events.isProtectionOn(tabId)) return null
         // A TOP-LEVEL navigation to the user's own machine or
         // LAN is never a tracker load, even when the address
         // appears in the list: the bundled list carries 167 IP
@@ -738,10 +751,47 @@ class CefHost(
         // still blocked. Mirrors HttpsPolicy's standing
         // loopback exemption in this codebase.
         if (topLevelNavigation && isLocalAddress(host)) return null
-        val tabId = tabIdFor(browser) ?: UNATTRIBUTED_TAB
-        if (!events.isProtectionOn(tabId)) return null
-        return tabId
+        // The scoped rule engine speaks first (1.4.0): a scoped
+        // exception ALLOWS the request outright — including over
+        // the flat host list, which is what @@||host/path means;
+        // a scoped block rule blocks at its own granularity,
+        // counted under the host's shield category.
+        when (val d = FilterRules.decide(url ?: "", type, pageHost, method)) {
+            is FilterRules.Decision.Block -> return tabId to d.category
+            FilterRules.Decision.AllowByException -> return null
+            null -> Unit
+        }
+        if (Blocklist.isBlocked(host)) {
+            return tabId to
+                (FilterRules.categoryFor(host) ?: Blocklist.CATEGORY_DOMAIN)
+        }
+        return null
     }
+
+    /** CEF resource type -> the rule engine's type vocabulary. */
+    private fun reqTypeOf(rt: CefRequest.ResourceType?): FilterRules.ReqType =
+        when (rt) {
+            CefRequest.ResourceType.RT_SCRIPT -> FilterRules.ReqType.SCRIPT
+            CefRequest.ResourceType.RT_IMAGE,
+            CefRequest.ResourceType.RT_FAVICON,
+            -> FilterRules.ReqType.IMAGE
+            CefRequest.ResourceType.RT_STYLESHEET ->
+                FilterRules.ReqType.STYLESHEET
+            CefRequest.ResourceType.RT_FONT_RESOURCE -> FilterRules.ReqType.FONT
+            CefRequest.ResourceType.RT_MEDIA -> FilterRules.ReqType.MEDIA
+            CefRequest.ResourceType.RT_XHR -> FilterRules.ReqType.XHR
+            CefRequest.ResourceType.RT_SUB_FRAME,
+            CefRequest.ResourceType.RT_NAVIGATION_PRELOAD_SUB_FRAME,
+            -> FilterRules.ReqType.SUBDOCUMENT
+            CefRequest.ResourceType.RT_MAIN_FRAME,
+            CefRequest.ResourceType.RT_NAVIGATION_PRELOAD_MAIN_FRAME,
+            -> FilterRules.ReqType.DOCUMENT
+            CefRequest.ResourceType.RT_OBJECT,
+            CefRequest.ResourceType.RT_PLUGIN_RESOURCE,
+            -> FilterRules.ReqType.OBJECT
+            CefRequest.ResourceType.RT_PING -> FilterRules.ReqType.PING
+            else -> FilterRules.ReqType.OTHER
+        }
 
     /** Loopback / private / link-local / unique-local hosts:
      *  localhost, 0.0.0.0/8, 127/8, 10/8, 172.16/12, 192.168/16,
@@ -799,24 +849,47 @@ class CefHost(
             if (!config.torChild && UrlLogic.isOnion(request.url ?: "")) {
                 return true
             }
-            // Listed domains are cancelled before they load —
+            // Listed requests are cancelled before they load —
             // main-frame and sub-frame NAVIGATIONS included
             // (F2: the About/README promise has no navigation
             // exception). Counting here is exclusive with the
             // resource hook for the same navigation: cancelling
-            // here pre-empts the resource load entirely.
-            blockedCountTab(browser, request.url, topLevelNavigation = frame.isMain)
-                ?.let { countTab ->
-                    events.onRequestBlocked(countTab)
-                    return true
-                }
+            // here pre-empts the resource load entirely. For a
+            // main-frame navigation the rule engine's party /
+            // $domain context is the destination itself (the
+            // initiator is the browser, not a page); for a
+            // sub-frame it is the page that embeds it.
+            val navType = if (frame.isMain) {
+                FilterRules.ReqType.DOCUMENT
+            } else {
+                FilterRules.ReqType.SUBDOCUMENT
+            }
+            val navPageHost = if (frame.isMain) {
+                UrlLogic.hostOf(request.url ?: "")
+            } else {
+                UrlLogic.hostOf(browser.url ?: "")
+            }
+            blockedCountTab(
+                browser, request.url, navType, navPageHost,
+                request.method ?: "GET", topLevelNavigation = frame.isMain,
+            )?.let { (countTab, category) ->
+                events.onRequestBlocked(countTab, category)
+                return true
+            }
             if (frame.isMain && request.method == "GET") {
-                val upgraded = HttpsPolicy.upgradedUrl(request.url ?: "")
-                if (upgraded != null) {
-                    // Upgrade before anything loads; if the secure
-                    // version fails the tab shows its error surface
-                    // — no silent fallback to plain HTTP.
-                    browser.loadURL(upgraded)
+                // 1.4.0: tracking parameters are stripped from
+                // the address before anything loads (ParamStrip
+                // — the ETP query-stripping reproduction), then
+                // the HTTPS upgrade applies to the stripped form.
+                // If the secure version fails the tab shows its
+                // error surface — no silent fallback to plain
+                // HTTP, and no unstripped load either.
+                val raw = request.url ?: ""
+                val stripped = ParamStrip.strip(raw)
+                val candidate = stripped ?: raw
+                val target = HttpsPolicy.upgradedUrl(candidate) ?: candidate
+                if (target != raw) {
+                    browser.loadURL(target)
                     return true
                 }
             }
@@ -861,6 +934,15 @@ class CefHost(
         override fun onBeforeResourceLoad(
             browser: CefBrowser, frame: CefFrame, request: CefRequest,
         ): Boolean {
+            // Global Privacy Control (1.4.0): every request in
+            // both processes carries the Sec-GPC signal, as the
+            // Android edition's runtime sends it. The matching
+            // navigator.globalPrivacyControl property is defined
+            // at load start (LoadHandler). Header setting is
+            // best-effort by design: a binding refusal must never
+            // fail a load, so failures are swallowed here and
+            // nowhere else.
+            runCatching { request.setHeaderByName("Sec-GPC", "1", true) }
             // ROOT CAUSE of the 1.0.0 dead blocking (proven
             // 2026-11-14 with a standalone JCEF probe on the
             // shipped jars): the old guard `if (frame.isMain)
@@ -876,9 +958,10 @@ class CefHost(
             // consulted; only requests inside sub-frames ever
             // reached the check. There is therefore NO frame
             // exemption here at all: the decision is the URL
-            // against the blocklist (see blockedCountTab), for
-            // subresources and — as a backstop to onBeforeBrowse —
-            // for navigations (RT_MAIN_FRAME / RT_SUB_FRAME).
+            // against the scoped rule engine and the flat
+            // blocklist (see blockedCountTab), for subresources
+            // and — as a backstop to onBeforeBrowse — for
+            // navigations (RT_MAIN_FRAME / RT_SUB_FRAME).
             val topLevel = request.resourceType ==
                 CefRequest.ResourceType.RT_MAIN_FRAME ||
                 request.resourceType ==
@@ -889,9 +972,13 @@ class CefHost(
             if (!config.torChild && topLevel && UrlLogic.isOnion(request.url ?: "")) {
                 return true
             }
-            val countTab = blockedCountTab(browser, request.url, topLevelNavigation = topLevel)
-                ?: return false
-            events.onRequestBlocked(countTab)
+            val pageHost = UrlLogic.hostOf(frame.url ?: browser.url ?: "")
+            val countResult = blockedCountTab(
+                browser, request.url, reqTypeOf(request.resourceType),
+                pageHost, request.method ?: "GET",
+                topLevelNavigation = topLevel,
+            ) ?: return false
+            events.onRequestBlocked(countResult.first, countResult.second)
             return true
         }
     }
@@ -970,6 +1057,22 @@ class CefHost(
             transitionType: CefRequest.TransitionType,
         ) {
             if (!frame.isMain) return
+            // Global Privacy Control, page side (1.4.0): define
+            // navigator.globalPrivacyControl === true for the
+            // document, the property half of the signal whose
+            // header half rides every request (ResourceHandler).
+            // Best-effort: pages that refuse the definition lose
+            // nothing else, and a script error here must never
+            // disturb the load.
+            runCatching {
+                browser.executeJavaScript(
+                    "try{Object.defineProperty(Navigator.prototype," +
+                        "'globalPrivacyControl'," +
+                        "{get:function(){return true;},configurable:true});" +
+                        "}catch(e){}",
+                    browser.url ?: "", 0,
+                )
+            }
             val tabId = tabIdFor(browser) ?: return
             events.onTabLoadStart(tabId)
         }

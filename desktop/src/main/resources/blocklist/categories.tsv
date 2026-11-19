@@ -1,0 +1,31 @@
+# Ogre Browser Desktop — shield categories (generated; see generate_rules.py)
+# host<TAB>category  (2=fingerprinting, 3=cryptomining)
+app.deviceidfinder.com	2
+authedwebmine.cz	3
+brominer.com	3
+browsermine.com	3
+c.fingerprint.com	2
+coinimp.com	3
+coinimp.net	3
+coinnebula.com	3
+coinpot.co	3
+crypto-webminer.com	3
+dashboard.fingerprint.com	2
+fingerprint.com	2
+fingerprintjs.com	2
+fpc.fingerprint.com	2
+fpcdn.io	2
+fpjs.io	2
+fpjscdn.net	2
+ipfingerprint.com	2
+jscoinminer.com	3
+jsecoin.com	3
+lightminer.co	3
+minero.cc	3
+monerominer.rocks	3
+nfwebminer.com	3
+openfpcdn.io	2
+ufpcdn.com	2
+webmine.cz	3
+webminepool.com	3
+webminerpool.com	3
