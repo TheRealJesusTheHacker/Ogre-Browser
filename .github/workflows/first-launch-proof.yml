@@ -1,0 +1,809 @@
+# First-launch proof (Windows) - Ogre Browser Desktop 1.0.2.
+#
+# Manually dispatched. Downloads the shipped installer from the
+# desktop-v1.0.2 GitHub release, verifies its SHA-256 twice (the release
+# asset digest from the API and the downloaded file hash, both against
+# the expected digest below), silent-installs it, launches it, watches
+# it stay alive for 60 s, screenshots the home page, then drives the
+# Tor flow (New Tor tab -> Start Tor -> wait for tor.log Bootstrapped
+# 100% and/or the Tor connected UI state -> Tor connections view) and
+# uploads every screenshot, UIA dump, log and result line as the proof
+# artifact. The drive step exits non-zero unless the pass bar is met:
+# digest ok + install ok + alive 60 s + home rendered + Tor ready.
+# Uses only the built-in GITHUB_TOKEN. Contains no secrets.
+name: First-launch proof (Windows)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Ogre Browser first-launch proof
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download shipped installer and verify digest
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '0d2ddabb1f3c691bf16611802525b011c5787c7cd5fc1979f90bf7e5662b492b'
+          $exeName = 'Ogre-Browser-Desktop-1.0.2.exe'
+          $proofOut = Join-Path $env:RUNNER_TEMP 'proof-out'
+          New-Item -ItemType Directory -Force -Path $proofOut | Out-Null
+          New-Item -ItemType Directory -Force -Path dl | Out-Null
+          gh release download desktop-v1.0.2 --repo $env:GITHUB_REPOSITORY --pattern $exeName --dir dl
+          if ($LASTEXITCODE -ne 0) { throw 'gh release download failed' }
+          $rel = (gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/desktop-v1.0.2") | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'gh api release lookup failed' }
+          $asset = $rel.assets | Where-Object { $_.name -eq $exeName } | Select-Object -First 1
+          if (-not $asset) { throw "asset $exeName not found on release desktop-v1.0.2" }
+          $apiDigest = ($asset.digest -replace '^sha256:', '').ToLower()
+          $fileHash = (Get-FileHash (Join-Path dl $exeName) -Algorithm SHA256).Hash.ToLower()
+          Add-Content (Join-Path $proofOut 'result.txt') "expected_sha256=$expected"
+          Add-Content (Join-Path $proofOut 'result.txt') "api_digest=$apiDigest"
+          Add-Content (Join-Path $proofOut 'result.txt') "file_hash=$fileHash"
+          Add-Content (Join-Path $proofOut 'result.txt') "digest_api_ok=$($apiDigest -eq $expected)"
+          Add-Content (Join-Path $proofOut 'result.txt') "digest_file_ok=$($fileHash -eq $expected)"
+          if ($apiDigest -ne $expected) { throw "API digest mismatch: $apiDigest" }
+          if ($fileHash -ne $expected) { throw "file hash mismatch: $fileHash" }
+          Write-Host "digest verified: $fileHash"
+
+      - name: Silent install
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $exeName = 'Ogre-Browser-Desktop-1.0.2.exe'
+          $installer = Join-Path $PWD "dl\$exeName"
+          $proofOut = Join-Path $env:RUNNER_TEMP 'proof-out'
+          New-Item -ItemType Directory -Force -Path $proofOut | Out-Null
+          function Find-AppExe {
+            $roots = @(
+              (Join-Path $env:LOCALAPPDATA 'Ogre Browser'),
+              (Join-Path $env:ProgramFiles 'Ogre Browser'),
+              (Join-Path ${env:ProgramFiles(x86)} 'Ogre Browser')
+            )
+            foreach ($r in $roots) {
+              if ($r) {
+                $p = Join-Path $r 'Ogre Browser.exe'
+                if (Test-Path $p) { return $p }
+              }
+            }
+            foreach ($base in @($env:LOCALAPPDATA, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+              if ($base -and (Test-Path $base)) {
+                $hit = Get-ChildItem -Path $base -Filter 'Ogre Browser.exe' -Recurse -Depth 3 -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($hit) { return $hit.FullName }
+              }
+            }
+            return $null
+          }
+          function Invoke-Installer([string[]]$argList) {
+            $p = Start-Process -FilePath $installer -ArgumentList $argList -PassThru
+            if (-not $p.WaitForExit(600000)) {
+              try { $p.Kill() } catch {}
+              return -999
+            }
+            return $p.ExitCode
+          }
+          $route = $null; $appExe = $null
+          $code = Invoke-Installer @('/quiet', '/norestart', '/log', (Join-Path $proofOut 'install.log'))
+          Write-Host "attempt A (/quiet) exit code: $code"
+          $appExe = Find-AppExe
+          if ($appExe) { $route = 'silent-quiet' }
+          if (-not $appExe) {
+            $code = Invoke-Installer @('/passive', '/norestart', '/log', (Join-Path $proofOut 'install2.log'))
+            Write-Host "attempt B (/passive) exit code: $code"
+            $appExe = Find-AppExe
+            if ($appExe) { $route = 'silent-passive' }
+          }
+          if (-not $appExe) {
+            Write-Host 'attempt C (portable layout + administrative install)'
+            $layoutDir = Join-Path $env:RUNNER_TEMP 'layout'
+            $portableDir = Join-Path $env:RUNNER_TEMP 'portable'
+            $code = Invoke-Installer @('/layout', $layoutDir)
+            Write-Host "layout exit code: $code"
+            $msi = Get-ChildItem -Path $layoutDir -Filter '*.msi' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($msi) {
+              $mp = Start-Process msiexec -ArgumentList @('/a', $msi.FullName, '/qn', "TARGETDIR=$portableDir") -PassThru
+              if (-not $mp.WaitForExit(600000)) { try { $mp.Kill() } catch {} }
+              Write-Host "msiexec /a exit code: $($mp.ExitCode)"
+              $hit = Get-ChildItem -Path $portableDir -Filter 'Ogre Browser.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($hit) { $appExe = $hit.FullName; $route = 'portable-layout' }
+            } else {
+              Write-Host 'no .msi found in the layout output'
+            }
+          }
+          if ($appExe) {
+            Add-Content (Join-Path $proofOut 'result.txt') "install_route=$route"
+            Add-Content (Join-Path $proofOut 'result.txt') "app_exe=$appExe"
+            Set-Content (Join-Path $env:RUNNER_TEMP 'app-exe.txt') $appExe
+            Write-Host "installed via $route -> $appExe"
+          } else {
+            Add-Content (Join-Path $proofOut 'result.txt') 'install_route=FAILED'
+            throw 'all install routes failed: app exe not found after quiet, passive and portable attempts'
+          }
+
+      - name: Write driver scripts
+        shell: powershell
+        run: |
+          $driver = @'
+          # Common first-launch proof driver helpers (Windows, PowerShell 5.1).
+          # Dot-source this file, then call the app-specific flow.
+          $ErrorActionPreference = 'Continue'
+          $script:OutDir = $env:PROOF_OUT
+          if (-not $script:OutDir) { $script:OutDir = Join-Path $env:RUNNER_TEMP 'proof-out' }
+          New-Item -ItemType Directory -Force -Path $script:OutDir | Out-Null
+          $script:Log = Join-Path $script:OutDir 'driver.log'
+          function Log($msg) {
+            $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg
+            Write-Host $line
+            Add-Content -Path $script:Log -Value $line
+          }
+          function Result($key, $value) {
+            Add-Content -Path (Join-Path $script:OutDir 'result.txt') -Value "$key=$value"
+            Log "RESULT $key=$value"
+          }
+
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class W32 {
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+            public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+          }
+          "@
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+
+          function Save-Shot([string]$name, [IntPtr]$hwnd) {
+            Start-Sleep -Milliseconds 400
+            $r = New-Object W32+RECT
+            [void][W32]::GetWindowRect($hwnd, [ref]$r)
+            $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+            if ($w -le 0 -or $h -le 0) { Log "screenshot $name skipped (bad rect)"; return $null }
+            $bmp = New-Object System.Drawing.Bitmap($w, $h)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size($w, $h)))
+            $path = Join-Path $script:OutDir $name
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Log "screenshot saved $name ($w x $h)"
+            return $path
+          }
+
+          function Save-FullShot([string]$name) {
+            Start-Sleep -Milliseconds 400
+            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, (New-Object System.Drawing.Size($b.Width, $b.Height)))
+            $path = Join-Path $script:OutDir $name
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Log "full screenshot saved $name"
+            return $path
+          }
+
+          function Get-Window([System.Diagnostics.Process]$proc, [int]$timeoutSec = 60) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($sw.Elapsed.TotalSeconds -lt $timeoutSec) {
+              $proc.Refresh()
+              if ($proc.HasExited) { Log "process exited while waiting for window (code $($proc.ExitCode))"; return [IntPtr]::Zero }
+              if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { return $proc.MainWindowHandle }
+              Start-Sleep -Milliseconds 700
+            }
+            return [IntPtr]::Zero
+          }
+
+          function Focus-Window([IntPtr]$hwnd) {
+            [void][W32]::ShowWindow($hwnd, 3)  # SW_MAXIMIZE
+            [void][W32]::SetForegroundWindow($hwnd)
+            Start-Sleep -Milliseconds 600
+          }
+
+          function Get-Uia([IntPtr]$hwnd) {
+            return [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+          }
+
+          function Dump-Uia([System.Windows.Automation.AutomationElement]$root, [string]$file) {
+            $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+              [System.Windows.Automation.Condition]::TrueCondition)
+            $lines = @()
+            foreach ($el in $all) {
+              try {
+                $n = $el.Current.Name; $t = $el.Current.ControlType.ProgrammaticName
+                $r = $el.Current.BoundingRectangle
+                if ($n) { $lines += ("{0} | {1} | [{2},{3} {4}x{5}]" -f $t, $n, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height) }
+              } catch {}
+            }
+            $lines | Set-Content -Path (Join-Path $script:OutDir $file) -Encoding UTF8
+            Log "UIA dump: $($lines.Count) named elements -> $file"
+            return $lines
+          }
+
+          function Find-Uia([System.Windows.Automation.AutomationElement]$root, [string]$name) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::NameProperty, $name)
+            return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+          }
+
+          function Find-UiaLike([System.Windows.Automation.AutomationElement]$root, [string]$substr) {
+            $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+              [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($el in $all) {
+              try { if ($el.Current.Name -and $el.Current.Name.Contains($substr)) { return $el } } catch {}
+            }
+            return $null
+          }
+
+          function Click-El([System.Windows.Automation.AutomationElement]$el, [string]$what) {
+            if (-not $el) { Log "click skipped: $what not found"; return $false }
+            try {
+              $pat = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+              $pat.Invoke(); Log "invoked (UIA Invoke): $what"; return $true
+            } catch {}
+            try {
+              $r = $el.Current.BoundingRectangle
+              if ($r.Width -gt 0) {
+                $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+                [void][W32]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 150
+                [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                Log "clicked (mouse @ $x,$y): $what"; return $true
+              }
+            } catch { Log "click failed for $what : $_" }
+            return $false
+          }
+
+          function Type-Into([System.Windows.Automation.AutomationElement]$el, [string]$text, [string]$what) {
+            if (-not (Click-El $el $what)) { return $false }
+            Start-Sleep -Milliseconds 250
+            # Escape SendKeys metacharacters by brace-quoting them.
+            $safe = $text -replace '([+^%~(){}[\]])', '{$1}'
+            [System.Windows.Forms.SendKeys]::SendWait($safe)
+            Log "typed into $what"
+            return $true
+          }
+
+          function Watch-Alive([System.Diagnostics.Process]$proc, [int]$seconds, [string]$label) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $ok = $true
+            while ($sw.Elapsed.TotalSeconds -lt $seconds) {
+              if ($proc.HasExited) { Log "ALIVE-WATCH FAIL ($label): exited after $([int]$sw.Elapsed.TotalSeconds)s code $($proc.ExitCode)"; $ok = $false; break }
+              Start-Sleep -Seconds 3
+            }
+            if ($ok) { Log "ALIVE-WATCH PASS ($label): alive for ${seconds}s" }
+            return $ok
+          }
+
+          function Get-ProcessWindows([int]$pid_) {
+            $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+            $cond = New-Object System.Windows.Automation.PropertyCondition(
+              [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $pid_)
+            $wins = $rootEl.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+            $titles = @()
+            foreach ($w in $wins) { try { $titles += $w.Current.Name } catch {} }
+            return $titles
+          }
+          '@
+          Set-Content -Path (Join-Path $env:RUNNER_TEMP 'common-driver.ps1') -Value $driver -Encoding UTF8
+          $flow = @'
+          # Ogre Browser first-launch proof flow (Windows), v4 - coordinate driven
+          # + app-state aware.
+          # UIAutomation sees ZERO named elements in this Compose Desktop (Skiko
+          # canvas) app (proven runs 1-3), so driving is by screenshot pixel
+          # analysis + absolute mouse coordinates (the common driver's mouse
+          # mechanics). Tor proof is two-sided: the daemon's tor.log bootstrap AND
+          # the app's own Tor state as rendered (run 3: tor.log hit 100% while the
+          # app showed "Tor failed" at the Tor-routing-setup stage - the daemon
+          # alone is NOT the app's READY state).
+          $ErrorActionPreference = 'Continue'
+          $env:PROOF_OUT = Join-Path $env:RUNNER_TEMP 'proof-out'
+          . (Join-Path $env:RUNNER_TEMP 'common-driver.ps1')
+
+          # ---------------------------------------------------------------- helpers
+          function Click-At([int]$sx, [int]$sy, [string]$what) {
+            [void][W32]::SetCursorPos($sx, $sy)
+            Start-Sleep -Milliseconds 200
+            [W32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 90
+            [W32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+            Log "clicked (mouse @ $sx,$sy): $what"
+            return $true
+          }
+          function Get-WinRect {
+            $r = New-Object W32+RECT
+            [void][W32]::GetWindowRect($hwnd, [ref]$r)
+            return $r
+          }
+          function Click-Frac([double]$fx, [double]$fy, [string]$what) {
+            $r = Get-WinRect
+            $x = [int]($r.Left + $fx * ($r.Right - $r.Left))
+            $y = [int]($r.Top + $fy * ($r.Bottom - $r.Top))
+            return (Click-At $x $y $what)
+          }
+          function Click-PngPoint([int]$px, [int]$py, [string]$what) {
+            $r = Get-WinRect
+            return (Click-At ($r.Left + $px) ($r.Top + $py) $what)
+          }
+          function Refresh-Hwnd {
+            $proc.Refresh()
+            if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $script:hwnd = $proc.MainWindowHandle }
+          }
+
+          # One step-2 pass over a screenshot: luminance stats, bright-green
+          # clusters (accent: logo line art, button labels, filled buttons),
+          # amber failure-text count, and a progress-bar flag.
+          # Accent-green: G>=120, G-R>=50, G-B>=30. Amber: R>=150, G>=80, B<=100,
+          # R-B>=70 (sampled only in the fy 0.30-0.60 band where failure text sits).
+          function Analyze-Png([string]$path) {
+            $bmp = [System.Drawing.Bitmap]::FromFile($path)
+            $W = $bmp.Width; $H = $bmp.Height
+            $sum = 0.0; $sum2 = 0.0; $n = 0; $amber = 0
+            $cell = 12
+            $cells = @{}
+            for ($y = 0; $y -lt $H; $y += 2) {
+              for ($x = 0; $x -lt $W; $x += 2) {
+                $c = $bmp.GetPixel($x, $y)
+                $v = ($c.R + $c.G + $c.B) / 3.0
+                $sum += $v; $sum2 += $v * $v; $n++
+                if ($c.G -ge 120 -and ($c.G - $c.R) -ge 50 -and ($c.G - $c.B) -ge 30) {
+                  $key = ([int]($x / $cell)).ToString() + ',' + ([int]($y / $cell)).ToString()
+                  if ($cells.ContainsKey($key)) {
+                    $e = $cells[$key]; $e[0]++; $e[1] += $x; $e[2] += $y; $cells[$key] = $e
+                  } else { $cells[$key] = @(1, $x, $y) }
+                }
+                $fy = $y / $H
+                if ($fy -ge 0.30 -and $fy -le 0.60 -and $c.R -ge 150 -and $c.G -ge 80 -and $c.B -le 100 -and ($c.R - $c.B) -ge 70) { $amber++ }
+              }
+            }
+            $bmp.Dispose()
+            $mean = $sum / $n; $var = ($sum2 / $n) - ($mean * $mean)
+            $sd = [Math]::Sqrt([Math]::Max(0.0, $var))
+            $occ = @{}
+            foreach ($k in $cells.Keys) { if ($cells[$k][0] -ge 2) { $occ[$k] = $true } }
+            $seen = @{}; $clusters = @()
+            foreach ($k in @($occ.Keys)) {
+              if ($seen.ContainsKey($k)) { continue }
+              $queue = New-Object System.Collections.Queue
+              $queue.Enqueue($k); $seen[$k] = $true
+              $cnt = 0; $sx = 0; $sy = 0; $minX = 99999; $maxX = -1; $minY = 99999; $maxY = -1
+              while ($queue.Count -gt 0) {
+                $cur = $queue.Dequeue()
+                $e = $cells[$cur]; $cnt += $e[0]; $sx += $e[1]; $sy += $e[2]
+                $parts = $cur.Split(','); $cx = [int]$parts[0]; $cy = [int]$parts[1]
+                $px0 = $cx * $cell; $py0 = $cy * $cell
+                if ($px0 -lt $minX) { $minX = $px0 }; if ($px0 -gt $maxX) { $maxX = $px0 }
+                if ($py0 -lt $minY) { $minY = $py0 }; if ($py0 -gt $maxY) { $maxY = $py0 }
+                for ($dx = -1; $dx -le 1; $dx++) {
+                  for ($dy = -1; $dy -le 1; $dy++) {
+                    if ($dx -eq 0 -and $dy -eq 0) { continue }
+                    $nk = ($cx + $dx).ToString() + ',' + ($cy + $dy).ToString()
+                    if ($occ.ContainsKey($nk) -and -not $seen.ContainsKey($nk)) {
+                      $seen[$nk] = $true; $queue.Enqueue($nk)
+                    }
+                  }
+                }
+              }
+              if ($cnt -ge 6) {
+                $clusters += [PSCustomObject]@{
+                  Count = $cnt; CX = [int]($sx / $cnt); CY = [int]($sy / $cnt)
+                  MinX = $minX; MaxX = $maxX; MinY = $minY; MaxY = $maxY
+                  FX = ($sx / $cnt) / $W; FY = ($sy / $cnt) / $H
+                }
+              }
+            }
+            $bar = $false
+            foreach ($cl in $clusters) {
+              if (($cl.MaxX - $cl.MinX) -ge 50 -and ($cl.MaxY - $cl.MinY) -le 16 -and $cl.FY -ge 0.36 -and $cl.FY -le 0.50) { $bar = $true }
+            }
+            return [PSCustomObject]@{ W = $W; H = $H; Stdev = $sd; Clusters = $clusters; Amber = $amber; ProgressBar = $bar }
+          }
+          function Get-LogoGreen($analysis) {
+            $g = 0
+            foreach ($cl in $analysis.Clusters) {
+              if ($cl.Count -ge 150 -and $cl.Count -le 700 -and $cl.FX -ge 0.42 -and $cl.FX -le 0.58 -and $cl.FY -ge 0.28 -and $cl.FY -le 0.58) { $g += $cl.Count }
+            }
+            return $g
+          }
+          function Get-LabelGroups($analysis, [double]$fyMin, [double]$fyMax, [int]$maxCount) {
+            $band = @($analysis.Clusters | Where-Object { $_.FY -ge $fyMin -and $_.FY -le $fyMax -and $_.Count -le $maxCount } | Sort-Object CX)
+            $groups = @()
+            foreach ($cl in $band) {
+              if ($groups.Count -gt 0) {
+                $g = $groups[$groups.Count - 1]
+                if (($cl.MinX - $g.MaxX) -le 30 -and [Math]::Abs($cl.CY - $g.CY) -le 18) {
+                  $tot = $g.Count + $cl.Count
+                  $g.CX = [int](($g.CX * $g.Count + $cl.CX * $cl.Count) / $tot)
+                  $g.CY = [int](($g.CY * $g.Count + $cl.CY * $cl.Count) / $tot)
+                  $g.Count = $tot
+                  if ($cl.MaxX -gt $g.MaxX) { $g.MaxX = $cl.MaxX }
+                  if ($cl.MinX -lt $g.MinX) { $g.MinX = $cl.MinX }
+                  $g.FX = $g.CX / $analysis.W; $g.FY = $g.CY / $analysis.H
+                  continue
+                }
+              }
+              $groups += [PSCustomObject]@{ Count = $cl.Count; CX = $cl.CX; CY = $cl.CY; MinX = $cl.MinX; MaxX = $cl.MaxX; FX = $cl.FX; FY = $cl.FY }
+            }
+            return $groups
+          }
+          function Log-Clusters($analysis, [string]$tag) {
+            $top = $analysis.Clusters | Sort-Object Count -Descending | Select-Object -First 14
+            foreach ($c in $top) {
+              Log ("cluster[{0}] count={1} at fx={2:N3} fy={3:N3} px=({4},{5})" -f $tag, $c.Count, $c.FX, $c.FY, $c.CX, $c.CY)
+            }
+            Log "analysis[$tag]: stdev=$([Math]::Round($analysis.Stdev,1)) amber=$($analysis.Amber) progressBar=$($analysis.ProgressBar) logoGreen=$(Get-LogoGreen $analysis)"
+          }
+
+          # Tor app-state classification from one analysis + daemon bootstrap pct.
+          function Classify-Tor($analysis, [int]$pct) {
+            if ($analysis.Amber -ge 20) { return 'failed' }
+            if ($pct -ge 100 -and -not $analysis.ProgressBar) { return 'ready' }
+            if ($pct -ge 0 -or $analysis.ProgressBar) { return 'starting' }
+            return 'unknown'
+          }
+
+          # ---------------------------------------------------------------- launch
+          $exeFile = Join-Path $env:RUNNER_TEMP 'app-exe.txt'
+          $appExe = $null
+          if (Test-Path $exeFile) { $appExe = (Get-Content $exeFile -Raw).Trim() }
+          if (-not $appExe -or -not (Test-Path $appExe)) {
+            Log 'app exe not recorded by the install step; cannot launch'
+            Result 'launch' 'false'
+            exit 1
+          }
+          Log "launching $appExe"
+          $launcher = Start-Process -FilePath $appExe -PassThru
+          Result 'launched_pid' $launcher.Id
+
+          $proc = $null; $hwnd = [IntPtr]::Zero
+          $winSw = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($winSw.Elapsed.TotalSeconds -lt 120 -and $hwnd -eq [IntPtr]::Zero) {
+            $cands = @(Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue)
+            foreach ($c in $cands) {
+              try {
+                $c.Refresh()
+                if (-not $c.HasExited -and $c.MainWindowHandle -ne [IntPtr]::Zero) {
+                  $proc = $c; $hwnd = $c.MainWindowHandle; break
+                }
+              } catch {}
+            }
+            if ($hwnd -eq [IntPtr]::Zero) { Start-Sleep -Seconds 2 }
+          }
+          if ($hwnd -eq [IntPtr]::Zero -or -not $proc) {
+            Log 'no main window within 120 s'
+            Result 'window' 'false'
+            [void](Save-FullShot '00-no-window.png')
+            Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue | ForEach-Object {
+              try { $_.Kill() } catch {}
+            }
+            exit 1
+          }
+          Log "adopted window process pid $($proc.Id) (launcher pid $($launcher.Id))"
+          Result 'window_pid' $proc.Id
+          Result 'window' 'true'
+          Focus-Window $hwnd
+
+          # ------------------------------------------------------- home render wait
+          $homeRendered = $false
+          $settle = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($settle.Elapsed.TotalSeconds -lt 90) {
+            if ($proc.HasExited) { break }
+            Refresh-Hwnd
+            Focus-Window $hwnd
+            $p = Save-Shot 'settle-tmp.png' $hwnd
+            if ($p) {
+              try {
+                $an = Analyze-Png $p
+                $lg = Get-LogoGreen $an
+                Log "settle poll: stdev=$([Math]::Round($an.Stdev,1)) logoGreen=$lg clusters=$($an.Clusters.Count)"
+                if ($an.Stdev -ge 10 -and $lg -ge 100) { $homeRendered = $true; break }
+              } catch { Log "settle analysis failed: $_" }
+            }
+            Start-Sleep -Seconds 5
+          }
+          Log "home settle done: rendered=$homeRendered after $([int]$settle.Elapsed.TotalSeconds)s"
+          Start-Sleep -Seconds 2
+          Focus-Window $hwnd
+          [void](Save-Shot '01-main.png' $hwnd)
+          $an01 = Analyze-Png (Join-Path $script:OutDir '01-main.png')
+          Log-Clusters $an01 'home'
+          if (-not $homeRendered) { $homeRendered = [bool]($an01.Stdev -ge 10 -and (Get-LogoGreen $an01) -ge 100) }
+          Result 'shot01_pixel_stdev' ([Math]::Round($an01.Stdev, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture))
+          Result 'shot01_logo_green_px' (Get-LogoGreen $an01)
+          Result 'home_rendered' $homeRendered.ToString().ToLower()
+          try { [void](Dump-Uia (Get-Uia $hwnd) 'uia-01.txt') } catch {}
+
+          $alive = Watch-Alive $proc 60 'post-launch'
+          Result 'alive_60s' $alive.ToString().ToLower()
+          if (-not $alive) {
+            [void](Save-FullShot '05-died-during-alive-watch.png')
+            exit 1
+          }
+
+          # ------------------------------------------------------------- Tor start
+          Refresh-Hwnd
+          Focus-Window $hwnd
+          $groups = @(Get-LabelGroups $an01 0.68 0.88 1500)
+          foreach ($g in $groups) { Log ("home button group: count={0} fx={1:N3} fy={2:N3}" -f $g.Count, $g.FX, $g.FY) }
+          $target = $null; $best = 99.0
+          foreach ($g in $groups) {
+            $d = [Math]::Abs($g.FX - 0.464)
+            if ($d -lt $best) { $best = $d; $target = $g }
+          }
+          $clickedTab = $false
+          if ($target -and $best -le 0.09) {
+            $clickedTab = Click-PngPoint $target.CX $target.CY 'New Tor tab (detected label)'
+            Result 'new_tor_tab_click_px' "$($target.CX),$($target.CY)"
+          } else {
+            Log 'New Tor tab label not detected; using measured fraction fallback'
+            $clickedTab = Click-Frac 0.464 0.773 'New Tor tab (fraction fallback)'
+            Result 'new_tor_tab_click_px' 'fraction-0.464,0.773'
+          }
+          Result 'new_tor_tab_clicked' $clickedTab.ToString().ToLower()
+          Start-Sleep -Seconds 4
+          Refresh-Hwnd
+          Focus-Window $hwnd
+          [void](Save-Shot '02-tor-starting.png' $hwnd)
+          # BrowserController.newTab: "New Tor tab" while Tor is off STARTS Tor
+          # itself and opens the Tor panel (no separate Start Tor click in the
+          # happy path). Proof from here is state polling, not more blind clicks.
+          Result 'start_tor_mode' 'auto-via-new-tor-tab'
+
+          $torLogCandidates = @(
+            (Join-Path $env:USERPROFILE '.local\share\ogre-browser\tor\data\tor.log'),
+            (Join-Path $HOME '.local\share\ogre-browser\tor\data\tor.log')
+          ) | Select-Object -Unique
+          function Get-TorLogPath {
+            foreach ($c in $torLogCandidates) { if (Test-Path $c) { return $c } }
+            $base = Join-Path $env:USERPROFILE '.local\share\ogre-browser'
+            if (Test-Path $base) {
+              $hit = Get-ChildItem -Path $base -Filter 'tor.log' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($hit) { return $hit.FullName }
+            }
+            return $torLogCandidates[0]
+          }
+          function Get-BootstrapLast([long]$offset) {
+            $lp = Get-TorLogPath
+            if (-not (Test-Path $lp)) { return -1 }
+            try {
+              $fs = New-Object System.IO.FileStream($lp, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+              $sr = New-Object System.IO.StreamReader($fs)
+              $raw = $sr.ReadToEnd()
+              $sr.Close(); $fs.Close()
+              if ($offset -gt 0 -and $raw.Length -gt $offset) { $raw = $raw.Substring([int]$offset) }
+              $last = -1
+              foreach ($m in [regex]::Matches($raw, 'Bootstrapped (\d+)%')) { $last = [int]$m.Groups[1].Value }
+              return $last
+            } catch { return -1 }
+          }
+          function Get-TorLogLength {
+            $lp = Get-TorLogPath
+            if (Test-Path $lp) { return (Get-Item $lp).Length }
+            return 0
+          }
+
+          # Poll app+daemon state. Returns 'ready' | 'failed' | 'timeout'.
+          function Wait-TorState([int]$budgetSec, [long]$logOffset, [string]$shotPrefix) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $readyStreak = 0; $midDone = $false; $lastPct = -1; $lastState = 'unknown'
+            while ($sw.Elapsed.TotalSeconds -lt $budgetSec) {
+              if ($proc.HasExited) { Log 'app exited during Tor state wait'; return 'failed' }
+              $lastPct = Get-BootstrapLast $logOffset
+              Refresh-Hwnd
+              Focus-Window $hwnd
+              $shot = Save-Shot "$shotPrefix-poll.png" $hwnd
+              if ($shot) {
+                try {
+                  $an = Analyze-Png $shot
+                  $lastState = Classify-Tor $an $lastPct
+                  Log "tor state poll: state=$lastState pct=$lastPct amber=$($an.Amber) bar=$($an.ProgressBar) at $([int]$sw.Elapsed.TotalSeconds)s"
+                  if ($lastState -eq 'failed') { return 'failed' }
+                  if ($lastState -eq 'ready') {
+                    $readyStreak++
+                    if ($readyStreak -ge 2) { return 'ready' }
+                  } else { $readyStreak = 0 }
+                } catch { Log "tor state analysis failed: $_" }
+              }
+              if (-not $midDone -and $sw.Elapsed.TotalSeconds -ge 40) {
+                $midDone = $true
+                Copy-Item (Join-Path $script:OutDir "$shotPrefix-poll.png") (Join-Path $script:OutDir '02c-tor-progress.png') -Force -ErrorAction SilentlyContinue
+              }
+              Start-Sleep -Seconds 5
+            }
+            Log "tor state wait timed out: lastState=$lastState lastPct=$lastPct"
+            return 'timeout'
+          }
+
+          $appState = Wait-TorState 300 0 '02p'
+          Result 'tor_state_first_attempt' $appState
+          $retryUsed = $false
+          if ($appState -eq 'failed') {
+            Refresh-Hwnd
+            Focus-Window $hwnd
+            [void](Save-Shot '03-tor-failed.png' $hwnd)
+            # One in-product retry: the FAILED surface offers Start Tor (a solid
+            # accent button). Run 3's failure was at the engine-context stage
+            # ~10 s after the daemon hit 100% - consistent with CEF still
+            # initializing (first-run natives unpack ~350 MB at app start); a
+            # retry once the engine is warm is the honest test of that.
+            $retryUsed = $true
+            $anF = Analyze-Png (Join-Path $script:OutDir '03-tor-failed.png')
+            Log-Clusters $anF 'failed-surface'
+            $offset = Get-TorLogLength
+            $big = $anF.Clusters | Where-Object { $_.FY -ge 0.35 -and $_.FY -le 0.65 -and $_.Count -ge 500 } | Sort-Object Count -Descending | Select-Object -First 1
+            if ($big) {
+              [void](Click-PngPoint $big.CX $big.CY 'Start Tor retry (filled button)')
+              Result 'start_tor_retry_click_px' "$($big.CX),$($big.CY)"
+            } else {
+              [void](Click-Frac 0.42 0.49 'Start Tor retry (fraction fallback)')
+              Result 'start_tor_retry_click_px' 'fraction-0.42,0.49'
+            }
+            Start-Sleep -Seconds 4
+            Refresh-Hwnd
+            Focus-Window $hwnd
+            [void](Save-Shot '03r-tor-retrying.png' $hwnd)
+            $appState = Wait-TorState 180 $offset '03p'
+            Result 'tor_state_after_retry' $appState
+            if ($appState -eq 'failed') {
+              Refresh-Hwnd
+              Focus-Window $hwnd
+              [void](Save-Shot '03b-tor-failed-again.png' $hwnd)
+            }
+          }
+          $torReady = ($appState -eq 'ready')
+          $finalPct = Get-BootstrapLast 0
+          Result 'tor_log_bootstrap_pct' $finalPct
+          Result 'tor_ready' $torReady.ToString().ToLower()
+          Result 'tor_retry_used' $retryUsed.ToString().ToLower()
+          Result 'tor_proof' $(if ($torReady) { 'tor.log Bootstrapped 100% + app Tor state ready (no failure surface, no progress bar, sustained)' } elseif ($finalPct -ge 100) { 'daemon-only: tor.log reached 100% but the app Tor state never became ready' } else { 'none' })
+          Log "tor outcome: appState=$appState daemonPct=$finalPct retryUsed=$retryUsed"
+
+          $lp = Get-TorLogPath
+          if (Test-Path $lp) {
+            Copy-Item $lp (Join-Path $script:OutDir 'tor.log') -Force
+            Log "copied tor.log from $lp"
+            $stdoutLog = Join-Path (Split-Path $lp) 'tor-stdout.log'
+            if (Test-Path $stdoutLog) { Copy-Item $stdoutLog (Join-Path $script:OutDir 'tor-stdout.log') -Force }
+          } else {
+            Log 'tor.log not found at the expected paths'
+          }
+          $cefLog = Join-Path $env:USERPROFILE '.local\share\ogre-browser\cef.log'
+          if (Test-Path $cefLog) { Copy-Item $cefLog (Join-Path $script:OutDir 'cef.log') -Force; Log 'copied cef.log' }
+
+          Refresh-Hwnd
+          Focus-Window $hwnd
+          Start-Sleep -Seconds 2
+          if ($torReady) {
+            [void](Save-Shot '03-tor-connected.png' $hwnd)
+          } elseif ($appState -ne 'failed') {
+            [void](Save-Shot '03-tor-timeout.png' $hwnd)
+          }
+
+          # ------------------------------------------------------- Tor connections
+          $connClicked = $false
+          if ($torReady) {
+            $an03 = Analyze-Png (Join-Path $script:OutDir '03-tor-connected.png')
+            Log-Clusters $an03 'ready'
+            $panelOpen = (Get-LogoGreen $an03) -lt 100
+            Result 'ready_view' $(if ($panelOpen) { 'tor-panel' } else { 'tor-tab-home' })
+            if (-not $panelOpen) {
+              # Tor tab home view: reopen the Tor panel via the toolbar Tor pill
+              # (right-aligned in the tab strip; measured from run-3 screenshots).
+              [void](Click-Frac 0.945 0.069 'Tor status pill (reopen Tor panel)')
+              Start-Sleep -Seconds 3
+              Refresh-Hwnd
+              Focus-Window $hwnd
+              [void](Save-Shot '03b-tor-panel-reopened.png' $hwnd)
+              $an03 = Analyze-Png (Join-Path $script:OutDir '03b-tor-panel-reopened.png')
+              Log-Clusters $an03 'panel-reopened'
+            }
+            $cg = @(Get-LabelGroups $an03 0.42 0.78 1500)
+            foreach ($g in $cg) { Log ("ready-surface label group: count={0} fx={1:N3} fy={2:N3}" -f $g.Count, $g.FX, $g.FY) }
+            $connTarget = $null; $bestD = 99.0
+            foreach ($g in $cg) {
+              if ($g.FX -ge 0.50 -and $g.FX -le 0.72) {
+                $d = [Math]::Abs($g.FX - 0.585)
+                if ($d -lt $bestD) { $bestD = $d; $connTarget = $g }
+              }
+            }
+            if ($connTarget) {
+              $connClicked = Click-PngPoint $connTarget.CX $connTarget.CY 'Tor connections (detected label)'
+              Result 'tor_connections_click_px' "$($connTarget.CX),$($connTarget.CY)"
+            } else {
+              Log 'Tor connections label not detected; fraction fallback'
+              $connClicked = Click-Frac 0.585 0.575 'Tor connections (fraction fallback)'
+              Result 'tor_connections_click_px' 'fraction-0.585,0.575'
+            }
+            Start-Sleep -Seconds 8
+            Refresh-Hwnd
+            Focus-Window $hwnd
+            [void](Save-Shot '04-tor-connections.png' $hwnd)
+          }
+          Result 'tor_connections_clicked' $connClicked.ToString().ToLower()
+
+          # ------------------------------------------- CEF probe (diagnostic only)
+          # If Tor never became ready, test whether the CEF engine itself works
+          # at all in this environment: close the panel, load a plain page in
+          # the normal tab, screenshot the result. Never gates the verdict.
+          if (-not $torReady -and -not $proc.HasExited) {
+            try {
+              Refresh-Hwnd
+              Focus-Window $hwnd
+              [void](Click-Frac 0.985 0.215 'panel close (diagnostic)')
+              Start-Sleep -Seconds 2
+              [void](Click-Frac 0.47 0.135 'address bar (diagnostic)')
+              Start-Sleep -Milliseconds 600
+              [System.Windows.Forms.SendKeys]::SendWait('https://example.com')
+              Start-Sleep -Milliseconds 300
+              [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+              Start-Sleep -Seconds 20
+              Refresh-Hwnd
+              Focus-Window $hwnd
+              $probeShot = Save-Shot '05-cef-probe.png' $hwnd
+              if ($probeShot) {
+                $anP = Analyze-Png $probeShot
+                Result 'cef_probe_shot_stdev' ([Math]::Round($anP.Stdev, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture))
+                Log "cef probe done: stdev=$([Math]::Round($anP.Stdev,1))"
+              }
+            } catch { Log "cef probe failed: $_" }
+          }
+
+          # ------------------------------------------------------------ close + end
+          if (-not $proc.HasExited) {
+            try { [void]$proc.CloseMainWindow() } catch {}
+            if (-not $proc.HasExited) {
+              $closed = $proc.WaitForExit(10000)
+              if (-not $closed) {
+                try { Stop-Process -Id $proc.Id -Force } catch {}
+                Log 'app force-stopped after CloseMainWindow timeout'
+              } else { Log 'app closed gracefully' }
+            }
+          } else { Log 'app already exited at close time' }
+          Start-Sleep -Seconds 2
+          Get-Process -Name 'Ogre Browser' -ErrorAction SilentlyContinue | ForEach-Object {
+            Log "cleanup: stopping leftover Ogre Browser pid $($_.Id)"
+            try { $_.Kill() } catch {}
+          }
+
+          $overall = [bool]($homeRendered -and $alive -and $torReady)
+          Result 'overall_pass' $overall.ToString().ToLower()
+          Get-Content (Join-Path $script:OutDir 'result.txt')
+          if ($overall) { exit 0 } else { exit 1 }
+          '@
+          Set-Content -Path (Join-Path $env:RUNNER_TEMP 'ogre-flow.ps1') -Value $flow -Encoding UTF8
+          Write-Host 'driver scripts written'
+
+      - name: Drive first launch and Tor flow
+        shell: powershell
+        run: |
+          & (Join-Path $env:RUNNER_TEMP 'ogre-flow.ps1')
+
+      - name: Show proof results
+        if: always()
+        shell: powershell
+        run: |
+          $proofOut = Join-Path $env:RUNNER_TEMP 'proof-out'
+          $res = Join-Path $proofOut 'result.txt'
+          if (Test-Path $res) { Write-Host '--- result.txt ---'; Get-Content $res }
+          $log = Join-Path $proofOut 'driver.log'
+          if (Test-Path $log) { Write-Host '--- driver.log (tail) ---'; Get-Content $log -Tail 80 }
+          if (Test-Path $proofOut) { Get-ChildItem $proofOut | Select-Object Name, Length | Format-Table | Out-String | Write-Host }
+
+      - name: Upload proof artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: first-launch-proof-ogre
+          path: ${{ runner.temp }}/proof-out
+          if-no-files-found: warn
