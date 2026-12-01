@@ -10,7 +10,11 @@ security.*
   it has no real tracking protection and no Tor path.
 - **Tracking & ad blocking, two real layers:** Enhanced Tracking
   Protection on STRICT at the engine level, plus uBlock Origin
-  1.76.0 shipped **unmodified** as a built-in WebExtension
+  1.76.0 shipped as a built-in WebExtension — its code
+  **unmodified**, its filter-list registry pinned to the list
+  snapshots bundled in the app (no runtime list, patch, or
+  registry updates; lists change only with app updates —
+  see SECURITY.md)
   (GPL-3.0 — see `third-party/ublock-origin/`). The Shields panel
   counts come only from the engine's own blocking callbacks; the
   extension's load state is reported as the engine reports it,

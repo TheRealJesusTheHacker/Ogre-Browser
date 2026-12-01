@@ -115,6 +115,50 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
     private val _fullScreen = MutableStateFlow(false)
     val fullScreen: StateFlow<Boolean> = _fullScreen
 
+    // -- update check (1.3.8, owner UPDATE STANDARD) -------------
+    // State for the Settings/About update section. The check
+    // itself lives in data/UpdateCheck.kt (Mail's pattern); the
+    // auto-check runs once per process when Settings or About is
+    // opened — never at launch, never from Tor space (see the
+    // UpdateCheck doc for the privacy shape).
+    private val _updateResult =
+        MutableStateFlow<net.sentinelsafeguard.browserapp.data.UpdateCheck.Result?>(null)
+    val updateResult: StateFlow<
+        net.sentinelsafeguard.browserapp.data.UpdateCheck.Result?> = _updateResult
+
+    private val _updateChecking = MutableStateFlow(false)
+    val updateChecking: StateFlow<Boolean> = _updateChecking
+
+    private var updateAutoChecked = false
+
+    /** Run the versions-feed check. [manual] = false is the
+     *  once-per-process auto-check; the Settings button always
+     *  runs. Never downloads, never installs — an Available
+     *  result hands the user the products page, nothing more. */
+    suspend fun checkForUpdates(manual: Boolean) {
+        if (_updateChecking.value) return
+        if (!manual && updateAutoChecked) return
+        updateAutoChecked = true
+        _updateChecking.value = true
+        try {
+            _updateResult.value =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        net.sentinelsafeguard.browserapp.data.UpdateCheck.fetch(
+                            net.sentinelsafeguard.browserapp.BuildConfig.VERSION_CODE
+                                .toLong(),
+                        )
+                    }.getOrElse { e ->
+                        net.sentinelsafeguard.browserapp.data.UpdateCheck.Result.Failed(
+                            e.message ?: "check failed",
+                        )
+                    }
+                }
+        } finally {
+            _updateChecking.value = false
+        }
+    }
+
     private val _bookmarks = MutableStateFlow(bookmarksStore.all)
     val bookmarks: StateFlow<List<Bookmark>> = _bookmarks
 

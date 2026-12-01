@@ -117,7 +117,17 @@
     <string name="settings_general_section">General</string>
     <string name="settings_clear_on_exit">Borrar los datos de navegación al cerrar la última pestaña</string>
     <string name="settings_about_section">Acerca de</string>
-    <string name="settings_about_body">Ogre Browser %1$s. Motor: GeckoView (Mozilla, MPL-2.0), la misma familia de motor que Tor Browser. Bloqueo de anuncios: uBlock Origin (GPL-3.0), incluido sin modificaciones. © 2026 Sentinel Safeguard LLC.</string>
+    <string name="settings_about_body">Ogre Browser %1$s. Motor: GeckoView (Mozilla, MPL-2.0), la misma familia de motor que Tor Browser. Bloqueo de anuncios: uBlock Origin (GPL-3.0), código sin modificaciones, listas de filtros fijadas a las copias incluidas en la app. © 2026 Sentinel Safeguard LLC.</string>
+    <string name="settings_updates_section">Actualizaciones</string>
+    <string name="settings_updates_never">Aún no se ha comprobado.</string>
+    <string name="settings_updates_available">La versión %1$s está disponible: consíguela en la página de productos.</string>
+    <string name="settings_updates_current">Esta es la versión más reciente que ofrece el sitio.</string>
+    <string name="settings_updates_no_signal">El feed del sitio no tiene señal de versión para Ogre ahora mismo; la página de productos tiene la compilación más reciente.</string>
+    <string name="settings_updates_failed">La comprobación no pudo contactar el sitio. Inténtalo más tarde.</string>
+    <string name="settings_updates_check">Comprobar ahora</string>
+    <string name="settings_updates_checking">Comprobando…</string>
+    <string name="settings_updates_get">Obtener la actualización</string>
+    <string name="settings_updates_open_products">Página de productos</string>
 
     <!-- Errors / misc -->
     <string name="error_page_title">Esta página no pudo cargarse</string>

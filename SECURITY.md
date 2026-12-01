@@ -52,8 +52,41 @@ This file is the short form, aligned with the shipped 1.0.0.
 - Telemetry: none. No analytics/ads SDK in the graph (audited per
   release); no telemetry or crash delegate is supplied to the
   engine; the Application class initializes nothing.
-- Third-party code shipped: uBlock Origin 1.76.0, unmodified
-  (byte-identical file manifest in `third-party/ublock-origin/`),
-  GPL-3.0, its license carried in-repo and inside the extension
-  tree itself; Guardian Project tor-android (BSD-3-Clause family)
-  as the Tor transport.
+- Third-party code shipped: uBlock Origin 1.76.0 — its code
+  byte-identical to upstream (file manifest in
+  `third-party/ublock-origin/`), GPL-3.0, its license carried
+  in-repo and inside the extension tree itself; Guardian Project
+  tor-android (BSD-3-Clause family) as the Tor transport.
+- uBlock Origin filter lists — PINNED, no runtime updates
+  (estate audit D-03, 2026-12-01, Android 1.3.8): upstream uBO
+  refreshes its filter lists, its differential patches, and the
+  asset registry that names the list sources from third-party
+  CDNs at runtime. Those lists decide what the browser blocks, so
+  an unpinned list channel would make the blocking claims in this
+  file only as strong as GitHub raw / jsDelivr / GitHub Pages.
+  The bundled registry
+  (`app/src/main/assets/extensions/ublock-origin/assets/assets.json`)
+  is therefore frozen to the snapshots shipped in the app: only
+  the 12 assets with bundled copies remain, every remote
+  `contentURL`/`cdnURLs`, `patchURLs` prefix, and `updateAfter`
+  timer is stripped, and registry entries without a bundled copy
+  (all off-by-default) are removed so they cannot be fetched
+  either. Lists change only when the app itself is updated. The
+  registry is the one deliberate deviation from upstream's file
+  set; its shipped-manifest hash is updated to match, and the
+  remaining remote strings in it are human-clicked support /
+  instruction links in the extension dashboard — never fetched
+  by any code path.
+- Update check (Android 1.3.8, owner UPDATE STANDARD
+  2026-12-01): Settings and About check Sentinel's own versions
+  feed (`https://sentinelsafeguard.net/api/versions.json`) and
+  recommend a newer build with a button to the products page;
+  the app never downloads or installs an update itself. The
+  privacy shape is deliberate: there is NO launch beacon — the
+  check runs when Settings or About is opened (once per
+  process) or when the user taps "Check now"; the request is a
+  plain HTTPS GET to Sentinel's own domain from the app process,
+  never through Tor, never through the browsing engine, and
+  carries no identifier beyond the request itself; Tor space
+  never runs it. Comparison is by versionCode only, and a feed
+  entry naming a different package under Ogre's slug is ignored.

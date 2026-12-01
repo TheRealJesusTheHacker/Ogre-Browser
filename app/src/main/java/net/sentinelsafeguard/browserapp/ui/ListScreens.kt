@@ -21,10 +21,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
@@ -34,10 +36,12 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import net.sentinelsafeguard.browserapp.BuildConfig
 import net.sentinelsafeguard.browserapp.R
 import net.sentinelsafeguard.browserapp.data.DownloadProgress
@@ -105,8 +110,8 @@ fun ListScreens(
             SubScreen.FAVORITES -> FavoritesList(vm, onOpenUrl)
             SubScreen.HISTORY -> HistoryList(vm, onOpenUrl)
             SubScreen.DOWNLOADS -> DownloadsList()
-            SubScreen.SETTINGS -> SettingsList(vm, onTorConnections)
-            SubScreen.ABOUT -> AboutList()
+            SubScreen.SETTINGS -> SettingsList(vm, onTorConnections, onOpenUrl)
+            SubScreen.ABOUT -> AboutList(vm, onOpenUrl)
             SubScreen.TOR_CONNECTIONS -> TorConnectionsScreen(vm)
             SubScreen.NONE -> Unit
         }
@@ -427,7 +432,11 @@ private fun DownloadsList() {
 }
 
 @Composable
-private fun SettingsList(vm: BrowserViewModel, onTorConnections: () -> Unit = {}) {
+private fun SettingsList(
+    vm: BrowserViewModel,
+    onTorConnections: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
+) {
     val context = LocalContext.current
     val reduced = rememberReducedMotion()
     // Default browser (1.3.0): the status is computed live from
@@ -649,6 +658,8 @@ private fun SettingsList(vm: BrowserViewModel, onTorConnections: () -> Unit = {}
                 )
             }
             Spacer(Modifier.height(18.dp))
+            UpdateSection(vm, onOpenUrl)
+            Spacer(Modifier.height(18.dp))
             SectionLabel(stringResource(R.string.settings_about_section))
             AboutBody(reduced = reduced)
             Spacer(Modifier.height(24.dp))
@@ -673,10 +684,96 @@ private fun AboutBody(reduced: Boolean) {
 }
 
 @Composable
-private fun AboutList() {
+private fun AboutList(vm: BrowserViewModel, onOpenUrl: (String) -> Unit) {
     val reduced = rememberReducedMotion()
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         AboutBody(reduced = reduced)
+        Spacer(Modifier.height(24.dp))
+        UpdateSection(vm, onOpenUrl)
+    }
+}
+
+/** The update check section (1.3.8, owner UPDATE STANDARD) —
+ *  ONE source for both places it appears: Settings (above
+ *  About) and the standalone About screen. Opening either
+ *  surface runs the once-per-process auto-check; the button
+ *  re-checks on demand. An available update is recommended in
+ *  plain text and its button hands off to the products page in
+ *  a new tab — the app never downloads or installs anything
+ *  itself. The check's privacy shape (no launch beacon, never
+ *  from Tor space) is documented in data/UpdateCheck.kt. */
+@Composable
+private fun UpdateSection(vm: BrowserViewModel, onOpenUrl: (String) -> Unit) {
+    val result by vm.updateResult.collectAsState()
+    val checking by vm.updateChecking.collectAsState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { vm.checkForUpdates(manual = false) }
+    SectionLabel(stringResource(R.string.settings_updates_section))
+    when (val r = result) {
+        null -> Text(
+            stringResource(R.string.settings_updates_never),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+        is net.sentinelsafeguard.browserapp.data.UpdateCheck.Result.Available -> Text(
+            stringResource(R.string.settings_updates_available, r.versionName ?: ""),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        net.sentinelsafeguard.browserapp.data.UpdateCheck.Result.Current -> Text(
+            stringResource(R.string.settings_updates_current),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+        net.sentinelsafeguard.browserapp.data.UpdateCheck.Result.NoSignal -> Text(
+            stringResource(R.string.settings_updates_no_signal),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+        is net.sentinelsafeguard.browserapp.data.UpdateCheck.Result.Failed -> Text(
+            stringResource(R.string.settings_updates_failed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = SentinelMuted,
+        )
+    }
+    Row(Modifier.padding(top = 8.dp)) {
+        val available =
+            result as? net.sentinelsafeguard.browserapp.data.UpdateCheck.Result.Available
+        if (available != null) {
+            Button(
+                onClick = {
+                    onOpenUrl(
+                        available.productsPage
+                            ?: net.sentinelsafeguard.browserapp.data.UpdateCheck
+                                .PRODUCTS_PAGE_URL,
+                    )
+                },
+            ) { Text(stringResource(R.string.settings_updates_get)) }
+            Spacer(Modifier.width(8.dp))
+        }
+        OutlinedButton(
+            onClick = { scope.launch { vm.checkForUpdates(manual = true) } },
+            enabled = !checking,
+        ) {
+            Text(
+                stringResource(
+                    if (checking) {
+                        R.string.settings_updates_checking
+                    } else {
+                        R.string.settings_updates_check
+                    },
+                ),
+            )
+        }
+        if (available == null) {
+            TextButton(
+                onClick = {
+                    onOpenUrl(
+                        net.sentinelsafeguard.browserapp.data.UpdateCheck
+                            .PRODUCTS_PAGE_URL,
+                    )
+                },
+            ) { Text(stringResource(R.string.settings_updates_open_products)) }
+        }
     }
 }
 

@@ -99,12 +99,14 @@ android {
         // behaviour, HTTPS-Only Mode, Global Privacy Control,
         // fingerprinting protection, query-parameter stripping.
         // Basic-auth prompts and video fullscreen are implemented;
-        // uBlock Origin 1.76.0 ships UNMODIFIED as a built-in
+        // uBlock Origin 1.76.0's CODE ships unmodified as a built-in
         // WebExtension (GPL-3.0; see third-party/ublock-origin/)
         // on top of ETP for ad blocking, its load state and real
         // metadata reported honestly in the shields panel. Shields
         // counts come only from the engine's content-blocking
-        // callbacks.
+        // callbacks. One data file is deliberately NOT upstream's:
+        // the asset registry (assets/assets.json) is pinned to the
+        // bundled list snapshots — see the 1.3.8 entry below.
         // 1.0.1 (2026-11-13, owner visual report on 1.0.0): the
         // top chrome rebuilt — the omnibox is a full-width pill
         // with the security indicator inside its leading edge
@@ -142,8 +144,26 @@ android {
         // hero and About — and Sentinel Safeguard LLC remains
         // only as a copyright text line in About. No engine,
         // privacy, Tor-transport, or data change.
-        versionCode = 8
-        versionName = "1.2.2"
+        // 1.3.8 (2026-12-01, estate audit D-03): uBlock Origin's
+        // asset registry is PINNED to the bundled snapshots. The
+        // bundled assets/assets.json now names ONLY the list copies
+        // shipped inside the extension (12 entries: uBlock filters,
+        // badware, privacy, unbreak, quick-fixes, badlists, EasyList,
+        // EasyPrivacy, Peter Lowe's, URLhaus, the public suffix list,
+        // and the registry itself) — every remote contentURL/cdnURLs,
+        // every patchURLs prefix (the diff updater's fetch path),
+        // and every updateAfter timer is stripped, and the 62
+        // registry entries that had no bundled copy (all
+        // off-by-default optional/regional lists) are removed, so
+        // the extension cannot fetch them either. Filter lists now
+        // change only when the app is updated. uBO's code is
+        // untouched; SHIPPED-FILES.sha256 records the one deliberate
+        // data-file deviation. (In-tree version fields read
+        // 1.2.2/vc8 before this bump — stale since the 1.3.x line
+        // shipped from the release pipeline; this restores them to
+        // the shipped lineage + 1.)
+        versionCode = 17
+        versionName = "1.3.8"
 
         // GeckoView ships every ABI in one AAR; the owner's device
         // class is arm64-v8a, so the APK carries only that ABI's

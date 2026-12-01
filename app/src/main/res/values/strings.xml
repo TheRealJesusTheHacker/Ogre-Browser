@@ -117,7 +117,17 @@
     <string name="settings_general_section">General</string>
     <string name="settings_clear_on_exit">Clear browsing data when the last tab closes</string>
     <string name="settings_about_section">About</string>
-    <string name="settings_about_body">Ogre Browser %1$s. Engine: GeckoView (Mozilla, MPL-2.0) — the same engine family as Tor Browser. Ad blocking: uBlock Origin (GPL-3.0), shipped unmodified. © 2026 Sentinel Safeguard LLC.</string>
+    <string name="settings_about_body">Ogre Browser %1$s. Engine: GeckoView (Mozilla, MPL-2.0) — the same engine family as Tor Browser. Ad blocking: uBlock Origin (GPL-3.0), code unmodified, filter lists pinned to the copies bundled in the app. © 2026 Sentinel Safeguard LLC.</string>
+    <string name="settings_updates_section">Updates</string>
+    <string name="settings_updates_never">Not checked yet.</string>
+    <string name="settings_updates_available">Version %1$s is available — get it from the products page.</string>
+    <string name="settings_updates_current">This is the newest version the site offers.</string>
+    <string name="settings_updates_no_signal">The site feed has no version signal for Ogre right now — the products page carries the newest build.</string>
+    <string name="settings_updates_failed">The check could not reach the site. Try again later.</string>
+    <string name="settings_updates_check">Check now</string>
+    <string name="settings_updates_checking">Checking…</string>
+    <string name="settings_updates_get">Get the update</string>
+    <string name="settings_updates_open_products">Products page</string>
 
     <!-- Errors / misc -->
     <string name="error_page_title">This page could not be loaded</string>
