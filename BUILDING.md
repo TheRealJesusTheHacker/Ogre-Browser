@@ -1,10 +1,13 @@
-# Building the Ogre Browser App
+# Building Ogre Browser (Android)
+
+For the desktop edition see `desktop/README.md`; to build and
+publish all three packages at once, run the **Release all**
+GitHub Actions workflow.
 
 ## Toolchain
 
 The current engine sets the toolchain floor (GeckoView 160's AAR
-metadata requires compileSdk 37.2 and AGP ≥ 9.1; see
-`../PROGRAM-RECORD.md` for the stepwise proof):
+metadata requires compileSdk 37.2 and AGP ≥ 9.1):
 
 - JDK 17
 - Gradle **9.6.0** via the wrapper — do not substitute a system
