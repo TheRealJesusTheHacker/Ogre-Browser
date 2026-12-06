@@ -35,8 +35,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -70,7 +70,7 @@ jobs:
           mkdir -p out
           cp "$APK" "out/Ogre-Browser-$VERSION.apk"
           rm -f "$RUNNER_TEMP/ogre-release.p12"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: apk
           path: out/*.apk
@@ -80,8 +80,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -99,7 +99,7 @@ jobs:
           VERSION="$(grep -m1 'packageVersion = ' desktop/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
           mkdir -p out
           cp desktop/build/compose/binaries/main-release/deb/*.deb "out/Ogre-Browser-Desktop-$VERSION.deb"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: deb
           path: out/*.deb
@@ -109,8 +109,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -133,7 +133,7 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           $exe = Get-ChildItem desktop/build/compose/binaries/main-release/exe/*.exe | Select-Object -First 1
           Copy-Item $exe.FullName "out/Ogre-Browser-Desktop-$v.exe"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: exe
           path: out/*.exe
@@ -144,8 +144,8 @@ jobs:
     if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with:
           path: dist
           merge-multiple: true
