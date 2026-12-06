@@ -1,9 +1,10 @@
 # Security — Ogre Browser
 
-The evidenced security posture lives in `../PROGRAM-RECORD.md`
-(dependency/hash table, permission justifications, network
-posture, backup exclusions, no-WebView proof, telemetry proof).
-This file is the short form, aligned with the shipped 1.0.0.
+This is the short form of Ogre Browser's security posture,
+current as of Android 1.3.9 / Desktop 1.5.0. The full evidence
+record (dependency/hash table, permission justifications,
+network posture, backup exclusions, no-WebView proof, telemetry
+proof) is kept in Sentinel Safeguard's private program record.
 
 - Engine: GeckoView, consumed **unmodified** as the published
   AAR (MPL-2.0). No WebView anywhere in the tree.

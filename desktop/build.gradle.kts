@@ -143,12 +143,34 @@ val fetchTorBundle = tasks.register("fetchTorBundle") {
         val f = torBundleFile.asFile
         if (!f.exists()) {
             f.parentFile.mkdirs()
-            val url = URI(
+            // dist.torproject.org keeps only CURRENT releases and
+            // drops old ones (16.0.1 vanished from it by 2026-12-06,
+            // breaking every desktop build); archive.torproject.org
+            // keeps every release forever at the same file name. The
+            // SHA-256 pin below is the trust anchor either way, and
+            // the download goes to a temp file first so an
+            // interrupted fetch never leaves a truncated bundle.
+            val mirrors = listOf(
+                "https://archive.torproject.org/tor-package-archive/torbrowser/16.0.1/$torBundleName",
                 "https://dist.torproject.org/torbrowser/16.0.1/$torBundleName",
-            ).toURL()
-            url.openStream().use { input ->
-                f.outputStream().use { input.copyTo(it) }
+            )
+            val tmp = File(f.parentFile, "${f.name}.part")
+            var lastError: Exception? = null
+            for (m in mirrors) {
+                try {
+                    URI(m).toURL().openStream().use { input ->
+                        tmp.outputStream().use { input.copyTo(it) }
+                    }
+                    check(tmp.renameTo(f)) { "could not move $tmp to $f" }
+                    lastError = null
+                    break
+                } catch (e: Exception) {
+                    tmp.delete()
+                    lastError = e
+                    logger.warn("Tor bundle fetch failed from $m: ${e.message}")
+                }
             }
+            lastError?.let { throw it }
         }
         val digest = MessageDigest.getInstance("SHA-256")
         f.inputStream().use { input ->
