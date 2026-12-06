@@ -85,6 +85,15 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
      *  after init ran and silently forget the first write. */
     private var lastPersistedSessionJson: String? = null
 
+    /** Restored NORMAL tabs whose page has not been loaded yet
+     *  (1.3.9 lazy restore). Launch loads only the selected tab;
+     *  every other restored tab keeps its url/title record and
+     *  loads the first time it becomes selected (publish() is the
+     *  single choke point every selection change flows through).
+     *  A tab leaves this set when it loads or closes. Declared
+     *  before init for the same reason as the field above. */
+    private val pendingRestoreLoads = mutableSetOf<String>()
+
     private val _state = MutableStateFlow(BrowserUiState())
     val state: StateFlow<BrowserUiState> = _state
 
@@ -298,13 +307,16 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             tabStore.open(TabKind.NORMAL)
             if (preferred != null) tabStore.select(preferred)
         }
-        // Reload restored NORMAL tabs through the existing
-        // session flow. TOR tabs are deliberately excluded —
-        // load() would refuse them anyway; PRIVATE tabs cannot
-        // exist here (dropped by parser and store alike).
+        // Restored NORMAL tabs load LAZILY (1.3.9): they are
+        // queued here and publish() loads a queued tab the moment
+        // it is selected — so launch with many saved tabs starts
+        // exactly one engine session instead of one per tab. TOR
+        // tabs are deliberately excluded — load() would refuse
+        // them anyway; PRIVATE tabs cannot exist here (dropped by
+        // parser and store alike).
         tabStore.tabs
             .filter { it.kind == TabKind.NORMAL && it.url.isNotBlank() }
-            .forEach { load(it, it.url) }
+            .forEach { pendingRestoreLoads += it.id }
         publish()
     }
 
@@ -321,6 +333,17 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
             fullScreenTabId = if (_fullScreen.value) tabStore.selectedId else null,
         )
         persistSession()
+        loadSelectedIfPendingRestore()
+    }
+
+    /** Lazy restore (1.3.9): if the selected tab was restored but
+     *  never loaded, load it now. The id leaves the set BEFORE
+     *  load(), whose own publish() re-enters here and finds
+     *  nothing to do. */
+    private fun loadSelectedIfPendingRestore() {
+        val tab = tabStore.selected ?: return
+        if (!pendingRestoreLoads.remove(tab.id)) return
+        if (tab.kind == TabKind.NORMAL && tab.url.isNotBlank()) load(tab, tab.url)
     }
 
     // -- navigation -------------------------------------------------
@@ -461,6 +484,7 @@ class BrowserViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeTab(id: String) {
         val closed = tabStore.close(id) ?: return
+        pendingRestoreLoads.remove(id)
         host.closeTab(id)
         mediaController.onTabClosed(id)
         appliedSiteHost.remove(id)

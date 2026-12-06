@@ -162,8 +162,8 @@ android {
         // 1.2.2/vc8 before this bump — stale since the 1.3.x line
         // shipped from the release pipeline; this restores them to
         // the shipped lineage + 1.)
-        versionCode = 17
-        versionName = "1.3.8"
+        versionCode = 18
+        versionName = "1.3.9"
 
         // GeckoView ships every ABI in one AAR; the owner's device
         // class is arm64-v8a, so the APK carries only that ABI's
