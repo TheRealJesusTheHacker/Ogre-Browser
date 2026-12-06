@@ -21,6 +21,11 @@ on:
         description: "Release title"
         required: true
         type: string
+      publish:
+        description: "Publish the release (false = build + test only)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -136,6 +141,7 @@ jobs:
 
   publish:
     needs: [android, linux, windows]
+    if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
