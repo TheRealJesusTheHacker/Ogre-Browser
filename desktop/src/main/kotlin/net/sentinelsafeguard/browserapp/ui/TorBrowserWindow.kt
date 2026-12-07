@@ -81,6 +81,7 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainerHigh
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelSectionLabel
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelText
 import java.awt.BorderLayout
@@ -262,14 +263,22 @@ private fun TorOmniboxRow(controller: TorWindowController, onShields: () -> Unit
             enabled = tab.canGoBack,
             modifier = Modifier.size(36.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = Strings.get("back"))
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = Strings.get("back"),
+                tint = if (tab.canGoBack) SentinelText else SentinelMuted.copy(alpha = 0.35f),
+            )
         }
         IconButton(
             onClick = { controller.goForward(tab) },
             enabled = tab.canGoForward,
             modifier = Modifier.size(36.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = Strings.get("forward"))
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = Strings.get("forward"),
+                tint = if (tab.canGoForward) SentinelText else SentinelMuted.copy(alpha = 0.35f),
+            )
         }
         TorOmniboxPill(controller, tab, Modifier.weight(1f))
         val blocked = controller.shields.totalFor(tab.id)
@@ -500,7 +509,7 @@ private fun TorFavoritesSurface(controller: TorWindowController) {
                                 (folder.ifBlank {
                                     Strings.get("dt_favorites_unfiled")
                                 }).uppercase(),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = SentinelSectionLabel,
                                 color = SentinelGreen,
                             )
                             favs.forEach { bookmark ->
@@ -550,7 +559,7 @@ private fun TorShieldsPanel(controller: TorWindowController, tab: TabState) {
         HorizontalDivider()
         Text(
             Strings.get("shields_blocked_label"),
-            style = MaterialTheme.typography.labelLarge,
+            style = SentinelSectionLabel,
             color = SentinelMuted,
         )
         Text(

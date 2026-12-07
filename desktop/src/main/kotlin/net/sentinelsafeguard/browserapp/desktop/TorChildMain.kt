@@ -1,9 +1,7 @@
 package net.sentinelsafeguard.browserapp.desktop
 
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
 import net.sentinelsafeguard.browserapp.data.JsonFile
 import net.sentinelsafeguard.browserapp.tor.SocksProbe
 import net.sentinelsafeguard.browserapp.tor.TorChildArgs
@@ -85,7 +83,7 @@ object TorChildMain {
         )
         controller.start()
         application {
-            val windowState = rememberWindowState(width = 1180.dp, height = 820.dp)
+            val windowState = rememberFittedWindowState(1180f, 820f)
             Window(
                 onCloseRequest = { controller.exit(failed = null, code = 0) },
                 state = windowState,

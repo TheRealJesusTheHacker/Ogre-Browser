@@ -52,7 +52,7 @@ jobs:
           mkdir -p dl shots
           if [ "${{ inputs.build }}" = "true" ]; then
             SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
-            yes | "$SDKMANAGER" --licenses > /dev/null
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
             "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0"
             ./gradlew assembleDebug --max-workers=2
             cp app/build/outputs/apk/debug/*.apk dl/app.apk
@@ -113,8 +113,10 @@ jobs:
           }
           adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
           shot 01-home 25
-          cp shots/01-home.xml shots/last.xml || true
-          i=2
+          adb shell am start -a android.intent.action.VIEW -d "https://en.wikipedia.org/wiki/Ogre" "$PKG" >/dev/null
+          shot 02-page 20
+          cp shots/02-page.xml shots/last.xml || true
+          i=3
           IFS='|'
           for t in $TAPS; do
             [ -z "$t" ] && continue
@@ -124,8 +126,6 @@ jobs:
             i=$((i+1))
           done
           unset IFS
-          adb shell am start -a android.intent.action.VIEW -d "https://en.wikipedia.org/wiki/Ogre" "$PKG" >/dev/null
-          shot 90-page 20
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -176,11 +176,12 @@ jobs:
           $ws = New-Object -ComObject WScript.Shell
           $ws.AppActivate($app.Id) | Out-Null
           Shot '01-home'
-          [System.Windows.Forms.SendKeys]::SendWait('^l'); Start-Sleep 1
-          [System.Windows.Forms.SendKeys]::SendWait('en.wikipedia.org/wiki/Ogre{ENTER}'); Start-Sleep 20
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          Get-Process | Where-Object { $_.Path -and $_.Path -like "*Ogre Browser*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 5
+          $app = Start-Process -FilePath $exe.FullName -ArgumentList 'https://en.wikipedia.org/wiki/Ogre' -PassThru
+          Start-Sleep -Seconds 60
           Shot '02-page'
-          [System.Windows.Forms.SendKeys]::SendWait('^t'); Start-Sleep 3
-          Shot '03-newtab'
       - uses: actions/upload-artifact@v5
         if: always()
         with:

@@ -287,7 +287,7 @@ class CosmeticFiltering150Test {
         assertTrue(panels.contains("dt_shields_category_cosmetic"))
         assertTrue(panels.contains("dt_shields_cosmetic_note"))
         assertTrue(panels.contains("CosmeticRules.totalCompiledRows"))
-        assertTrue(panels.contains("\"1.5.0\""))
+        assertTrue(panels.contains("\"1.6.0\""))
         val torWindow = mainSource("ui/TorBrowserWindow.kt")
         assertTrue(torWindow.contains("controller.cosmetic.forTab(tab.id)"))
         assertTrue(torWindow.contains("dt_shields_category_cosmetic"))

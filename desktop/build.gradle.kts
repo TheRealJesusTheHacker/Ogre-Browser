@@ -25,7 +25,7 @@ plugins {
 // ---------------------------------------------------------------------------
 
 group = "net.sentinelsafeguard.browserapp"
-version = "1.5.0"
+version = "1.6.0"
 
 val jcefVersion = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
 
@@ -388,7 +388,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
-            packageVersion = "1.5.0"
+            packageVersion = "1.6.0"
             description = "Ogre Browser — privacy-first desktop browser from Sentinel Safeguard LLC"
             vendor = "Sentinel Safeguard LLC"
             // The package icon is the PHONE launcher icon (green

@@ -2,6 +2,7 @@ package net.sentinelsafeguard.browserapp.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
@@ -43,6 +45,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -106,6 +109,7 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainerHigh
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelOnGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelText
 import java.awt.BorderLayout
@@ -421,14 +425,25 @@ private fun OmniboxRow(controller: BrowserController, onClearData: () -> Unit) {
             enabled = tab.canGoBack,
             modifier = Modifier.size(36.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = Strings.get("back"))
+            // Desktop 1.6.0: explicit tint — this Row is not a
+            // Surface, so the default content color was near-black
+            // and both arrows were invisible on the dark bar.
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = Strings.get("back"),
+                tint = if (tab.canGoBack) SentinelText else SentinelMuted.copy(alpha = 0.35f),
+            )
         }
         IconButton(
             onClick = { controller.goForward(tab) },
             enabled = tab.canGoForward,
             modifier = Modifier.size(36.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = Strings.get("forward"))
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = Strings.get("forward"),
+                tint = if (tab.canGoForward) SentinelText else SentinelMuted.copy(alpha = 0.35f),
+            )
         }
         OmniboxPill(controller, tab, Modifier.weight(1f))
         val blocked = controller.shields.totalFor(tab.id)
@@ -1001,32 +1016,51 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
             )
         ) {
             Spacer(Modifier.height(16.dp))
+            // Desktop 1.6.0 polish: the phone's banner card — icon,
+            // sentence, quiet "Not now" and one emerald primary
+            // action. Every Text is colored explicitly (this Column
+            // paints its own background; see the 1.0.0 title bug).
             Column(
-                Modifier.width(560.dp).clip(RoundedCornerShape(12.dp))
-                    .background(SentinelContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.width(560.dp).clip(RoundedCornerShape(16.dp))
+                    .background(SentinelSurfaceVariant)
+                    .border(1.dp, SentinelContainerHigh, RoundedCornerShape(16.dp))
+                    .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
             ) {
-                Text(
-                    Strings.get("home_default_browser_banner"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    // Explicit, like every other Home text here:
-                    // this Column paints its own background (it is
-                    // not a Surface), so an uncolored Text would
-                    // fall back to the default content color and
-                    // render dark-on-dark — the phone's 1.0.0
-                    // title bug, caught by this release's packaged
-                    // proof screenshot.
-                    color = SentinelText,
-                )
-                Row {
-                    TextButton(onClick = {
-                        controller.defaultBrowser.setAsDefault()
-                        defaultStatus = controller.defaultBrowser.status()
-                    }) { Text(Strings.get("default_browser_set_button")) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Language, null, tint = SentinelGreen, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        Strings.get("home_default_browser_banner"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SentinelText,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     TextButton(onClick = {
                         controller.desktopSettings.defaultBrowserBannerDismissed = true
                         bannerDismissed = true
-                    }) { Text(Strings.get("dismiss")) }
+                    }) {
+                        Text(Strings.get("not_now"), style = MaterialTheme.typography.bodyMedium, color = SentinelMuted)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Button(
+                        onClick = {
+                            controller.defaultBrowser.setAsDefault()
+                            defaultStatus = controller.defaultBrowser.status()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SentinelGreen,
+                            contentColor = SentinelOnGreen,
+                        ),
+                        shape = RoundedCornerShape(percent = 50),
+                    ) {
+                        Text(Strings.get("default_browser_set_short"), style = MaterialTheme.typography.titleMedium)
+                    }
                 }
             }
         }

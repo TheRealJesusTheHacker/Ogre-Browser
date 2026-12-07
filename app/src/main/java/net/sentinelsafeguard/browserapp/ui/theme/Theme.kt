@@ -159,11 +159,17 @@ private val SentinelTypography = Typography(
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.sp,
     ),
+    // labelLarge is what Material components render ALL button,
+    // menu-item and tab text in. Through 1.3.9 it carried the
+    // tracked 11sp section-label voice, so every menu row and text
+    // button read "N e w  t a b". 1.4.0: button text gets a clean
+    // 14sp semibold; the tracked voice lives on as
+    // [SentinelSectionLabel] at the call sites that want it.
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        letterSpacing = 1.6.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        letterSpacing = 0.2.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.Monospace,
@@ -177,6 +183,15 @@ private val SentinelTypography = Typography(
         fontSize = 9.5.sp,
         letterSpacing = 0.6.sp,
     ),
+)
+
+/** The tracked uppercase-style section label (the family's quiet
+ *  system voice): section headers in lists, trays and panels. */
+val SentinelSectionLabel = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.Bold,
+    fontSize = 11.sp,
+    letterSpacing = 1.6.sp,
 )
 
 // Corner scale: small = chips/fields, medium = cards/panels,

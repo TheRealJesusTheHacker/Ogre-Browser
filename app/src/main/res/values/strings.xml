@@ -272,4 +272,10 @@
     <string name="default_browser_set_button">Set Ogre Browser as default</string>
     <string name="home_default_browser_banner">Make Ogre Browser your default browser, so web links open here.</string>
     <string name="dismiss">Dismiss</string>
+    <!-- 1.4.0 look polish: short labels for compact controls -->
+    <string name="default_browser_set_short">Set as default</string>
+    <string name="not_now">Not now</string>
+    <string name="tray_new_normal">New tab</string>
+    <string name="tray_new_private">Private</string>
+    <string name="tray_new_tor">Tor</string>
 </resources>

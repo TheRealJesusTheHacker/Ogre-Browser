@@ -96,6 +96,7 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelAmber
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelSectionLabel
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
 import net.sentinelsafeguard.browserapp.ui.ChromeLogic
 import net.sentinelsafeguard.browserapp.ui.FavoritesTab
@@ -844,7 +845,7 @@ class TorActivity : ComponentActivity() {
                                 },
                             ),
                             color = if (status == TorStatus.READY) SentinelGreen else SentinelAmber,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = SentinelSectionLabel,
                         )
                     }
                     Spacer(Modifier.width(8.dp))

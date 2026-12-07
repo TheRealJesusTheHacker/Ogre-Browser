@@ -61,6 +61,7 @@ import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelAmber
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelSectionLabel
 import java.text.DateFormat
 import java.util.Date
 
@@ -781,7 +782,7 @@ private fun UpdateSection(vm: BrowserViewModel, onOpenUrl: (String) -> Unit) {
 private fun SectionLabel(text: String) {
     Text(
         text.uppercase(),
-        style = MaterialTheme.typography.labelLarge,
+        style = SentinelSectionLabel,
         color = SentinelGreen,
         modifier = Modifier.padding(bottom = 8.dp),
     )
