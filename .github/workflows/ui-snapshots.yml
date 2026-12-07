@@ -186,7 +186,7 @@ jobs:
           $second = Start-Process -FilePath $exe.FullName -ArgumentList 'https://en.wikipedia.org/wiki/Ogre' -PassThru
           $exited = $second.WaitForExit(30000)
           "second launch exited: $exited" | Out-File -Append $report
-          Start-Sleep -Seconds 30
+          Start-Sleep -Seconds 60
           $ws.AppActivate($app.Id) | Out-Null
           Shot '02-page'
           Get-Content $report

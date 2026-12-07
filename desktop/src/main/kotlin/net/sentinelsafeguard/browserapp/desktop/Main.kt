@@ -12,6 +12,7 @@ import net.sentinelsafeguard.browserapp.ui.BrowserWindow
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme
 import org.jetbrains.skia.Image as SkiaImage
 import java.awt.Frame
+import kotlin.system.exitProcess
 import javax.swing.SwingUtilities
 
 // ---------------------------------------------------------------------------
@@ -54,7 +55,9 @@ fun main(args: Array<String>) {
     val instance = SingleInstance(dirs.root)
     if (!instance.tryBecomePrimary()) {
         instance.forward(launchLinks)
-        return
+        // Exit explicitly: a bare return left the launcher process
+        // alive on Windows (seen in the 1.6.1 CI run).
+        exitProcess(0)
     }
     // Register Ogre as a browser with the OS (per user, packaged
     // launches only) off the startup path.

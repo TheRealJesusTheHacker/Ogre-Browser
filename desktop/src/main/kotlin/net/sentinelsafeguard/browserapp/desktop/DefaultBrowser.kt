@@ -137,9 +137,9 @@ object DefaultBrowserLogic {
  *  an injectable runner so tests can drive it without a real OS. */
 class DefaultBrowserHelper(
     private val osName: String = System.getProperty("os.name") ?: "",
-    private val runner: (List<String>) -> String? = ::runProcess,
     /** Registers Ogre with the OS before a set (no-op on a dev run). */
     private val registrar: OsRegistrar = OsRegistrar(osName = osName),
+    private val runner: (List<String>) -> String? = ::runProcess,
 ) {
     val osKind: OsKind get() = DefaultBrowserLogic.osKind(osName)
 
