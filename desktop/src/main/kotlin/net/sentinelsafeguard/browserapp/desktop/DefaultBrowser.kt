@@ -6,8 +6,8 @@ package net.sentinelsafeguard.browserapp.desktop
 //
 // Linux: the freedesktop way — `xdg-settings get/set
 // default-web-browser` with this app's .desktop file
-// (packaging/ogre-browser.desktop, installed by the .deb as
-// ogre-browser.desktop). A set is always verified by reading the
+// (ogre-browser.desktop, written per user by OsRegistrar since
+// 1.6.1 — the .deb's generated entry has no scheme handlers). A set is always verified by reading the
 // value back; the reported status is what the read-back says.
 //
 // Windows: there is NO supported silent way to set the default
@@ -46,16 +46,15 @@ sealed interface SetDefaultResult {
 }
 
 object DefaultBrowserLogic {
-    /** The .desktop file shipped in packaging/ and installed by
-     *  the .deb (jpackage packageName "ogre-browser"). */
+    /** The handler entry OsRegistrar writes to
+     *  ~/.local/share/applications (Desktop 1.6.1). */
     const val DESKTOP_FILE = "ogre-browser.desktop"
 
     const val WINDOWS_SETTINGS_URI = "ms-settings:defaultapps"
 
-    /** ProgIds that would mean Ogre on Windows. jpackage does not
-     *  register a ProgId for the app, so in practice the Windows
-     *  status stays UNKNOWN/NOT_DEFAULT unless a future installer
-     *  registers one of these — that honesty is deliberate. */
+    /** ProgIds that mean Ogre on Windows. Since Desktop 1.6.1 the
+     *  app registers OgreBrowserHTML itself (OsRegistration.kt),
+     *  so picking Ogre in Default Apps reads back as IS_DEFAULT. */
     val WINDOWS_OGRE_PROG_IDS = setOf("OgreBrowserHTML", "Ogre Browser", "ogre-browser")
 
     fun osKind(osName: String): OsKind {
@@ -76,8 +75,9 @@ object DefaultBrowserLogic {
     fun linuxSetCommand(desktopFile: String = DESKTOP_FILE): List<String> =
         listOf("xdg-settings", "set", "default-web-browser", desktopFile)
 
+    /** Opens Default Apps on Ogre's own page (1.6.1). */
     fun windowsSettingsCommand(): List<String> =
-        listOf("cmd", "/c", "start", "", WINDOWS_SETTINGS_URI)
+        listOf("cmd", "/c", "start", "", OsRegistrationLogic.WINDOWS_APP_SETTINGS_URI)
 
     fun windowsUserChoiceCommand(): List<String> = listOf(
         "reg", "query",
@@ -137,6 +137,8 @@ object DefaultBrowserLogic {
  *  an injectable runner so tests can drive it without a real OS. */
 class DefaultBrowserHelper(
     private val osName: String = System.getProperty("os.name") ?: "",
+    /** Registers Ogre with the OS before a set (no-op on a dev run). */
+    private val registrar: OsRegistrar = OsRegistrar(osName = osName),
     private val runner: (List<String>) -> String? = ::runProcess,
 ) {
     val osKind: OsKind get() = DefaultBrowserLogic.osKind(osName)
@@ -156,6 +158,7 @@ class DefaultBrowserHelper(
 
     fun setAsDefault(): SetDefaultResult = when (osKind) {
         OsKind.LINUX -> {
+            registrar.ensureRegistered()
             val ran = runCatching { runner(DefaultBrowserLogic.linuxSetCommand()); true }
                 .getOrDefault(false)
             if (!ran) {
@@ -172,6 +175,8 @@ class DefaultBrowserHelper(
         OsKind.WINDOWS -> {
             // Never a silent set: open Default Apps and let the
             // user confirm — that is the only route Windows allows.
+            // Register first so Ogre is in the list to pick.
+            registrar.ensureRegistered()
             val opened = runCatching {
                 runner(DefaultBrowserLogic.windowsSettingsCommand()); true
             }.getOrDefault(false)

@@ -176,12 +176,30 @@ jobs:
           $ws = New-Object -ComObject WScript.Shell
           $ws.AppActivate($app.Id) | Out-Null
           Shot '01-home'
-          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-          Get-Process | Where-Object { $_.Path -and $_.Path -like "*Ogre Browser*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 5
-          $app = Start-Process -FilePath $exe.FullName -ArgumentList 'https://en.wikipedia.org/wiki/Ogre' -PassThru
+          # 1.6.1: the running app registered itself as a browser.
+          $report = Join-Path (Resolve-Path shots) 'os-integration.txt'
+          cmd /c reg query 'HKCU\Software\RegisteredApplications' /v OgreBrowser '2>&1' | Out-File -Append $report
+          cmd /c reg query 'HKCU\Software\Classes\OgreBrowserHTML\shell\open\command' /ve '2>&1' | Out-File -Append $report
+          cmd /c reg query 'HKCU\Software\Clients\StartMenuInternet\Ogre Browser\Capabilities\URLAssociations' '2>&1' | Out-File -Append $report
+          # A second launch with a link must hand it to the running
+          # window and exit, not start a second browser.
+          $second = Start-Process -FilePath $exe.FullName -ArgumentList 'https://en.wikipedia.org/wiki/Ogre' -PassThru
+          $exited = $second.WaitForExit(30000)
+          "second launch exited: $exited" | Out-File -Append $report
           Start-Sleep -Seconds 60
+          $ws.AppActivate($app.Id) | Out-Null
           Shot '02-page'
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'Ogre*' -or $_.Name -like 'jcef*' } |
+            Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List | Out-String -Width 400 | Out-File -Append $report
+          "second pid: $($second.Id) hasExited: $($second.HasExited)" | Out-File -Append $report
+          $cef = Join-Path $env:USERPROFILE '.local\share\ogre-browser\cef.log'
+          if (Test-Path $cef) { Get-Content $cef -Tail 8 | Out-File -Append $report }
+          Get-ChildItem (Join-Path $env:USERPROFILE '.local\share\ogre-browser') | Out-File -Append $report
+          $il = Join-Path $env:USERPROFILE '.local\share\ogre-browser\instance.log'
+          if (Test-Path $il) { Get-Content $il | Out-File -Append $report }
+          Get-Content $report
+          if (-not $exited) { throw 'second launch did not hand off and exit' }
+          if (-not (Select-String -Path $report -Pattern 'OgreBrowserHTML' -Quiet)) { throw 'browser registration missing' }
       - uses: actions/upload-artifact@v5
         if: always()
         with:

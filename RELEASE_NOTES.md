@@ -1,28 +1,21 @@
-## Ogre Browser: Android 1.4.0 and Desktop 1.6.0, the polish release
+## Ogre Browser Desktop 1.6.1: a real default browser
 
-Same Emerald Depth look, same Ogre logo and app icon. Sharper everywhere.
+Same Emerald Depth look, same Ogre logo and app icon. Android stays at 1.4.0, and its APK is included here unchanged so the latest release has every download.
 
 ### Downloads
-- **Ogre-Browser-1.4.0.apk**: Android (8.0+)
-- **Ogre-Browser-Desktop-1.6.0.exe**: Windows installer
-- **Ogre-Browser-Desktop-1.6.0.deb**: Debian/Ubuntu (`sudo apt install ./Ogre-Browser-Desktop-1.6.0.deb`)
-
-### Android
-- **A readable address bar.** It shows the site's domain (e.g. `en.wikipedia.org`) until you tap it, and the field is much wider: the back arrow only appears when there's a page to go back to, and reload has moved to the menu.
-- **Chrome-style action row** at the top of the menu: forward, favorite, reload, share.
-- **Cleaner home page.** The top bar no longer repeats the home page's search box. The "make default" banner is now a proper card with one clear button.
-- **Tab tray redesign.** Each tab shows a badge for its kind (site initial, private eye, or Tor key), and the open tab has an emerald outline. Tor tabs sit directly under their Tor controls; before, the Tor header appeared twice. New tab, Private and Tor are now three easy tiles.
-- The tab-switcher button now has a screen-reader label.
+- **Ogre-Browser-Desktop-1.6.1.exe**: Windows installer
+- **Ogre-Browser-Desktop-1.6.1.deb**: Debian/Ubuntu (`sudo apt install ./Ogre-Browser-Desktop-1.6.1.deb`)
+- **Ogre-Browser-1.4.0.apk**: Android (8.0+), unchanged from the 1.4.0 release
 
 ### Desktop
-- **The window fits your screen.** On smaller or scaled displays it used to open wider than the screen and hide the toolbar's right side. It now centers, and opens maximized when needed.
-- **Back and forward arrows are visible.** They were drawn almost black on the dark bar.
-- The same new default-browser banner as on the phone.
-- Links passed to Ogre when it launches (for example from a shortcut or "Open with") now open in a tab.
+- **"Set as default browser" now works.** Before, neither installer told your computer that Ogre is a web browser, so Windows never listed Ogre in Default Apps and Linux had no link handler to switch to. Now Ogre registers itself as a browser for your user account when it starts. It needs no admin rights.
+  - **Windows:** the button opens Default Apps directly on Ogre's page. Choose **Set default** to finish. Windows always asks you to confirm this yourself.
+  - **Linux:** one click sets it and checks that it worked. The app menu shows a single Ogre entry.
+- **Links from other apps open in your Ogre window.** Clicking a link in email, chat or a document opens it as a new tab in the window you already have and brings that window to the front. Before, every click started a second copy of the browser on the same profile.
 
 ### Still included
-Persistent tabs with lazy restore, uBlock Origin pinned lists, Tor tabs that fail closed, and private tabs that write nothing.
+Everything from the 1.4.0 / 1.6.0 polish release: the window fits your screen, visible back and forward arrows, persistent tabs with lazy restore, uBlock Origin pinned lists, Tor tabs that fail closed, and private tabs that write nothing.
 
 ### Signing (Android)
 Signed with the Ogre Browser release key
-`05:DB:01:8A:B2:08:38:98:CD:F3:D3:00:EE:40:5B:0D:2D:58:6D:DD:8C:89:0C:D6:78:CD:5A:2F:A3:7B:D7:A6`. It updates 1.3.9 in place. Older (pre-1.3.9) installs must uninstall once.
+`05:DB:01:8A:B2:08:38:98:CD:F3:D3:00:EE:40:5B:0D:2D:58:6D:DD:8C:89:0C:D6:78:CD:5A:2F:A3:7B:D7:A6`.
