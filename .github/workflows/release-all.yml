@@ -11,16 +11,25 @@
 name: Release all (APK + DEB + EXE)
 
 on:
+  # Every version lands as a release: a push to main that carries a
+  # new Android versionName or a new desktop packageVersion (one no
+  # published release has an asset for yet) builds, tests and
+  # publishes automatically. Pushes that change no version build
+  # nothing (the plan job says so and the run ends there).
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.3.9)"
-        required: true
+        description: "Release tag (blank = pick from the versions, e.g. v1.4.1 or desktop-v1.6.1)"
+        required: false
         type: string
+        default: ""
       title:
-        description: "Release title"
-        required: true
+        description: "Release title (blank = generated)"
+        required: false
         type: string
+        default: ""
       publish:
         description: "Publish the release (false = build + test only)"
         required: false
@@ -30,8 +39,62 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+      tag: ${{ steps.plan.outputs.tag }}
+      title: ${{ steps.plan.outputs.title }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          IN_TAG: ${{ inputs.tag }}
+          IN_TITLE: ${{ inputs.title }}
+          IN_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          A="$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
+          D="$(grep -m1 'packageVersion = ' desktop/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
+          # Every asset name already published, across all releases.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '.[].assets[].name' > published.txt || true
+          HAVE_APK=false; HAVE_DESK=false
+          grep -qx "Ogre-Browser-$A.apk" published.txt && HAVE_APK=true
+          grep -qx "Ogre-Browser-Desktop-$D.exe" published.txt && grep -qx "Ogre-Browser-Desktop-$D.deb" published.txt && HAVE_DESK=true
+          if [ "$HAVE_APK" = false ]; then
+            TAG="v$A"; TITLE="Ogre Browser $A (Android) + Desktop $D"
+          elif [ "$HAVE_DESK" = false ]; then
+            TAG="desktop-v$D"; TITLE="Ogre Browser Desktop $D (+ Android $A)"
+          else
+            TAG=""; TITLE=""
+          fi
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            [ -n "$IN_TAG" ] && TAG="$IN_TAG"
+            [ -n "$IN_TITLE" ] && TITLE="$IN_TITLE"
+            [ -z "$TAG" ] && TAG="v$A" && TITLE="${TITLE:-Ogre Browser $A (Android) + Desktop $D}"
+            BUILD=true; PUBLISH="$IN_PUBLISH"
+          elif [ -n "$TAG" ]; then
+            BUILD=true; PUBLISH=true
+          else
+            BUILD=false; PUBLISH=false
+          fi
+          echo "Android $A (published: $HAVE_APK), Desktop $D (published: $HAVE_DESK) -> build=$BUILD publish=$PUBLISH tag=$TAG"
+          {
+            echo "build=$BUILD"; echo "publish=$PUBLISH"
+            echo "tag=$TAG"; echo "title=$TITLE"
+          } >> "$GITHUB_OUTPUT"
+
   android:
+    needs: plan
+    if: ${{ needs.plan.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -77,6 +140,8 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: plan
+    if: ${{ needs.plan.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -106,6 +171,8 @@ jobs:
           if-no-files-found: error
 
   windows:
+    needs: plan
+    if: ${{ needs.plan.outputs.build == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -140,8 +207,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [android, linux, windows]
-    if: ${{ inputs.publish }}
+    needs: [plan, android, linux, windows]
+    if: ${{ needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -158,8 +225,8 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-          TITLE: ${{ inputs.title }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          TITLE: ${{ needs.plan.outputs.title }}
         run: |
           set -euo pipefail
           NOTES=RELEASE_NOTES.md
