@@ -52,7 +52,7 @@ jobs:
           mkdir -p dl shots
           if [ "${{ inputs.build }}" = "true" ]; then
             SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
-            yes | "$SDKMANAGER" --licenses > /dev/null
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
             "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0"
             ./gradlew assembleDebug --max-workers=2
             cp app/build/outputs/apk/debug/*.apk dl/app.apk
