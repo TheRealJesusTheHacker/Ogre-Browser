@@ -81,6 +81,7 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainerHigh
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelSectionLabel
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelText
 import java.awt.BorderLayout
@@ -508,7 +509,7 @@ private fun TorFavoritesSurface(controller: TorWindowController) {
                                 (folder.ifBlank {
                                     Strings.get("dt_favorites_unfiled")
                                 }).uppercase(),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = SentinelSectionLabel,
                                 color = SentinelGreen,
                             )
                             favs.forEach { bookmark ->
@@ -558,7 +559,7 @@ private fun TorShieldsPanel(controller: TorWindowController, tab: TabState) {
         HorizontalDivider()
         Text(
             Strings.get("shields_blocked_label"),
-            style = MaterialTheme.typography.labelLarge,
+            style = SentinelSectionLabel,
             color = SentinelMuted,
         )
         Text(

@@ -74,6 +74,7 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelAmber
 import org.jetbrains.skia.Image as SkiaImage
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelSectionLabel
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -160,7 +161,7 @@ private fun NoteText(text: String) {
 private fun SectionTitle(text: String) {
     Text(
         text.uppercase(),
-        style = MaterialTheme.typography.labelLarge,
+        style = SentinelSectionLabel,
         color = SentinelGreen,
     )
 }
@@ -176,7 +177,7 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
     val total = controller.shields.totalFor(tab.id)
     Text(
         Strings.get("shields_blocked_label"),
-        style = MaterialTheme.typography.labelLarge,
+        style = SentinelSectionLabel,
         color = SentinelMuted,
     )
     Text(

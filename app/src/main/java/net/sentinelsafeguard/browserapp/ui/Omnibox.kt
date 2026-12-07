@@ -153,6 +153,7 @@ fun SentinelOmnibox(
                 Icon(
                     Icons.Filled.Stop,
                     stringResource(R.string.stop),
+                    tint = SentinelText,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -163,6 +164,7 @@ fun SentinelOmnibox(
                 Icon(
                     Icons.Filled.Refresh,
                     stringResource(R.string.reload),
+                    tint = SentinelText,
                     modifier = Modifier.size(20.dp),
                 )
             }

@@ -80,6 +80,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -126,6 +127,7 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelOnGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelDanger
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelSectionLabel
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSurfaceVariant
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelText
 import org.mozilla.geckoview.GeckoView
@@ -553,6 +555,11 @@ private fun ChromeBar(
         else -> UrlLogic.hostOf(addressText).ifBlank { addressText.removePrefix("https://") }
     }
 
+    // 1.4.0: the bar is a plain Column, not a Surface, so untinted
+    // icons inherited the default near-black content color (the
+    // favorites star and the stop glyph were all but invisible).
+    // Provide the chrome's text color once for everything inside.
+    CompositionLocalProvider(LocalContentColor provides SentinelText) {
     Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
@@ -634,7 +641,11 @@ private fun ChromeBar(
                     onSubScreen(ChromeLogic.subScreenFor(ChromeLogic.StarDestination))
                 },
             ) {
-                Icon(Icons.Filled.Star, stringResource(R.string.menu_bookmarks))
+                Icon(
+                    Icons.Filled.Star,
+                    stringResource(R.string.menu_bookmarks),
+                    tint = ChromeLogic.ToolbarIconTint,
+                )
             }
             val tabsLabel = stringResource(R.string.tabs)
             IconButton(
@@ -794,6 +805,7 @@ private fun ChromeBar(
                 trackColor = Color.Transparent,
             )
         }
+    }
     }
 }
 
@@ -1139,8 +1151,13 @@ private fun TabTray(
             ).filter { it.third.isNotEmpty() }
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            sections.filter { !it.second }.forEach { (ephemeral, isTor, tabs) ->
-                item {
+            val listSections = sections.filter { !it.second }
+            listSections.forEach { (ephemeral, isTor, tabs) ->
+                // The sheet is already titled "Tabs": the normal
+                // section's own header shows only when a private
+                // section sits beside it to be told apart from.
+                val showHeader = ephemeral || listSections.size > 1
+                if (showHeader) item {
                     Row(
                         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1153,7 +1170,7 @@ private fun TabTray(
                                     else -> R.string.tray_normal_section
                                 },
                             ),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = SentinelSectionLabel,
                             color = SentinelMuted,
                         )
                         Spacer(Modifier.weight(1f))
@@ -1189,7 +1206,7 @@ private fun TabTray(
                 ) {
                     Text(
                         stringResource(R.string.tray_tor_section),
-                        style = MaterialTheme.typography.labelLarge,
+                        style = SentinelSectionLabel,
                         color = SentinelMuted,
                     )
                     Spacer(Modifier.width(8.dp))
