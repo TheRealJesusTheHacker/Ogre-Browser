@@ -137,6 +137,22 @@ class OsIntegration161Test {
     }
 
     @Test
+    fun stalePortOwnedBySomethingElseIsNotAHandOff() {
+        val dir = Files.createTempDirectory("ogre-si3").toFile()
+        java.net.ServerSocket(0, 4, java.net.InetAddress.getLoopbackAddress()).use { other ->
+            try {
+                File(dir, "instance.port").writeText("${other.localPort}\nsome-old-token\n")
+                // Accept and stay silent, like an unrelated program would.
+                Thread { runCatching { other.accept().use { it.getInputStream().readBytes() } } }
+                    .apply { isDaemon = true }.start()
+                assertFalse(SingleInstance(dir).forward(listOf("https://example.com"), attempts = 1))
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
     fun handOffWithoutTheTokenIsIgnored() {
         val dir = Files.createTempDirectory("ogre-si2").toFile()
         try {

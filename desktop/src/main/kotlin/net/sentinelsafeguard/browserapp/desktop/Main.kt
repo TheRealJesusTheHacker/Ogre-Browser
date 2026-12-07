@@ -53,6 +53,13 @@ fun main(args: Array<String>) {
     // hands its links to the running window and exits instead of
     // starting a second engine on the same profile.
     val instance = SingleInstance(dirs.root)
+    // A running Ogre that answers the hand-off wins outright. This
+    // does not rely on the lock below, which Windows did not enforce
+    // between two launches in CI (both logged role=PRIMARY).
+    if (instance.forward(launchLinks, attempts = 1)) {
+        instance.log("forwarded=true (live instance)")
+        exitProcess(0)
+    }
     when (instance.claim()) {
         SingleInstance.Role.PRIMARY -> Unit
         SingleInstance.Role.SECONDARY -> {

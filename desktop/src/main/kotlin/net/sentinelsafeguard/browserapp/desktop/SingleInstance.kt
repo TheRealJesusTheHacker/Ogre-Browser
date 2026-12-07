@@ -45,6 +45,8 @@ class SingleInstance(private val dir: File) {
 
     enum class Role { PRIMARY, SECONDARY, UNKNOWN }
 
+    private companion object { const val ACK = "ogre-ok\n" }
+
     private val logFile = File(dir, "instance.log")
 
     /** Small diagnostic trail (pid, role, hand-off result); kept short. */
@@ -99,6 +101,7 @@ class SingleInstance(private val dir: File) {
                         val lines = s.getInputStream().bufferedReader().readLines()
                         val presented = lines.firstOrNull().orEmpty()
                         if (MessageDigest.isEqual(presented.toByteArray(), token.toByteArray())) {
+                            s.getOutputStream().apply { write(ACK.toByteArray()); flush() }
                             onLinks(LaunchLinks.from(lines.drop(1).take(64).toTypedArray()))
                         }
                     }
@@ -115,13 +118,17 @@ class SingleInstance(private val dir: File) {
                 val (port, token) = portFile.readLines().let { it[0].trim().toInt() to it[1].trim() }
                 Socket().use { s ->
                     s.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 1000)
+                    s.soTimeout = 3000
                     s.getOutputStream().bufferedWriter().apply {
                         write(token); write("\n")
                         links.forEach { write(it); write("\n") }
                         flush()
                     }
+                    s.shutdownOutput()
+                    // Only a running Ogre that accepted the token answers;
+                    // a stale port now owned by something else does not.
+                    s.getInputStream().bufferedReader().readLine() == ACK.trim()
                 }
-                true
             }.getOrDefault(false)
             if (sent) return true
             Thread.sleep(200)
