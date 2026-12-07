@@ -178,9 +178,9 @@ jobs:
           Shot '01-home'
           # 1.6.1: the running app registered itself as a browser.
           $report = Join-Path (Resolve-Path shots) 'os-integration.txt'
-          & reg query 'HKCU\Software\RegisteredApplications' /v OgreBrowser *>> $report
-          & reg query 'HKCU\Software\Classes\OgreBrowserHTML\shell\open\command' /ve *>> $report
-          & reg query 'HKCU\Software\Clients\StartMenuInternet\Ogre Browser\Capabilities\URLAssociations' *>> $report
+          cmd /c reg query 'HKCU\Software\RegisteredApplications' /v OgreBrowser '2>&1' | Out-File -Append $report
+          cmd /c reg query 'HKCU\Software\Classes\OgreBrowserHTML\shell\open\command' /ve '2>&1' | Out-File -Append $report
+          cmd /c reg query 'HKCU\Software\Clients\StartMenuInternet\Ogre Browser\Capabilities\URLAssociations' '2>&1' | Out-File -Append $report
           # A second launch with a link must hand it to the running
           # window and exit, not start a second browser.
           $second = Start-Process -FilePath $exe.FullName -ArgumentList 'https://en.wikipedia.org/wiki/Ogre' -PassThru

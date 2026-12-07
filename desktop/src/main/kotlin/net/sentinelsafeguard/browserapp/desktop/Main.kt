@@ -72,7 +72,7 @@ fun main(args: Array<String>) {
     }
     // Register Ogre as a browser with the OS (per user, packaged
     // launches only) off the startup path.
-    Thread({ OsRegistrar().ensureRegistered() }, "ogre-os-registration")
+    Thread({ instance.log("registered=${OsRegistrar().ensureRegistered()} app-path=${System.getProperty("jpackage.app-path")}") }, "ogre-os-registration")
         .apply { isDaemon = true }.start()
     val controller = BrowserController(dirs)
     controller.host.ensureStarted()
