@@ -545,14 +545,22 @@ fail-closed rule weakened:
   not forked. **Export** writes a Netscape HTML bookmark file
   with folders preserved.
 - **Default browser:** Settings shows the real status and a
-  "Set as default browser" action. On Linux it uses
-  `xdg-settings get/set default-web-browser` with the app's
-  `ogre-browser.desktop` and verifies by reading the value back.
-  On Windows there is no silent set — the action opens
-  `ms-settings:defaultapps` and the copy says Windows requires
-  you to confirm Ogre in Default Apps; status there is read from
-  the http UserChoice ProgId when Windows reports one, and is
-  otherwise shown as unknown rather than guessed.
+  "Set as default browser" action. Since 1.6.1 the installed app
+  registers itself as a browser per user at every launch
+  (`OsRegistration.kt`, no admin rights): on Windows the
+  `OgreBrowserHTML` ProgId, `StartMenuInternet\Ogre Browser`
+  Capabilities (http/https) and `RegisteredApplications`; on
+  Linux `~/.local/share/applications/ogre-browser.desktop` with
+  `Exec=... %u` and the http/https scheme handlers. On Linux the
+  action runs `xdg-settings set default-web-browser
+  ogre-browser.desktop` and verifies by reading the value back.
+  On Windows there is no silent set — the action opens Default
+  Apps on Ogre's own page and the user confirms; status is read
+  from the http UserChoice ProgId.
+- **One Ogre at a time:** a second launch (a link clicked in
+  another app) hands its http(s) links to the running window
+  over an authenticated loopback socket and exits, so two
+  engines never share one profile (`SingleInstance.kt`).
 - Shared-source note: the desktop build also lists the Android
   crew's 1.1.0 shared files (`data/FavoritesImport.kt`,
   `FavoritesImportTest.kt`) in its shared source/test lists;

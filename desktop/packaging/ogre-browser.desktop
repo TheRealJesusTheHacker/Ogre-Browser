@@ -1,9 +1,0 @@
-[Desktop Entry]
-Name=Ogre Browser
-Comment=Privacy-first browser from Sentinel Safeguard LLC
-Exec="/opt/ogre-browser/bin/Ogre Browser"
-Icon=/opt/ogre-browser/lib/Ogre_Browser.png
-Terminal=false
-Type=Application
-Categories=Network;WebBrowser;
-StartupWMClass=net-sentinelsafeguard-browserapp-desktop-MainKt

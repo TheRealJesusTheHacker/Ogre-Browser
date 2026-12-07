@@ -176,12 +176,22 @@ jobs:
           $ws = New-Object -ComObject WScript.Shell
           $ws.AppActivate($app.Id) | Out-Null
           Shot '01-home'
-          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-          Get-Process | Where-Object { $_.Path -and $_.Path -like "*Ogre Browser*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 5
-          $app = Start-Process -FilePath $exe.FullName -ArgumentList 'https://en.wikipedia.org/wiki/Ogre' -PassThru
-          Start-Sleep -Seconds 60
+          # 1.6.1: the running app registered itself as a browser.
+          $report = Join-Path (Resolve-Path shots) 'os-integration.txt'
+          & reg query 'HKCU\Software\RegisteredApplications' /v OgreBrowser *>> $report
+          & reg query 'HKCU\Software\Classes\OgreBrowserHTML\shell\open\command' /ve *>> $report
+          & reg query 'HKCU\Software\Clients\StartMenuInternet\Ogre Browser\Capabilities\URLAssociations' *>> $report
+          # A second launch with a link must hand it to the running
+          # window and exit, not start a second browser.
+          $second = Start-Process -FilePath $exe.FullName -ArgumentList 'https://en.wikipedia.org/wiki/Ogre' -PassThru
+          $exited = $second.WaitForExit(30000)
+          "second launch exited: $exited" | Out-File -Append $report
+          Start-Sleep -Seconds 30
+          $ws.AppActivate($app.Id) | Out-Null
           Shot '02-page'
+          Get-Content $report
+          if (-not $exited) { throw 'second launch did not hand off and exit' }
+          if (-not (Select-String -Path $report -Pattern 'OgreBrowserHTML' -Quiet)) { throw 'browser registration missing' }
       - uses: actions/upload-artifact@v5
         if: always()
         with:

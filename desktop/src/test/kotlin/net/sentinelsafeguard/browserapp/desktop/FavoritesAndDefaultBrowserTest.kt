@@ -249,7 +249,7 @@ class DefaultBrowserLogicTest {
             "ms-settings:defaultapps",
             DefaultBrowserLogic.WINDOWS_SETTINGS_URI,
         )
-        assertTrue(DefaultBrowserLogic.windowsSettingsCommand().contains("ms-settings:defaultapps"))
+        assertTrue(DefaultBrowserLogic.windowsSettingsCommand().last().startsWith("ms-settings:defaultapps"))
         // Driven through the injectable runner: on Windows the
         // helper opens Settings and reports that the USER must
         // confirm — it never claims a silent set succeeded.
