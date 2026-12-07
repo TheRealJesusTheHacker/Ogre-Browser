@@ -98,7 +98,10 @@ class SingleInstance(private val dir: File) {
                 runCatching {
                     socket.use { s ->
                         s.soTimeout = 3000
-                        val lines = s.getInputStream().bufferedReader().readLines()
+                        // Not readLines(): it closes the stream, which closes
+                        // the socket before the acknowledgement goes back.
+                        val reader = s.getInputStream().bufferedReader()
+                        val lines = generateSequence { reader.readLine() }.take(65).toList()
                         val presented = lines.firstOrNull().orEmpty()
                         if (MessageDigest.isEqual(presented.toByteArray(), token.toByteArray())) {
                             s.getOutputStream().apply { write(ACK.toByteArray()); flush() }
