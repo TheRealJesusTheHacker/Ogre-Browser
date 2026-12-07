@@ -193,8 +193,10 @@ jobs:
             Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List | Out-String -Width 400 | Out-File -Append $report
           "second pid: $($second.Id) hasExited: $($second.HasExited)" | Out-File -Append $report
           $cef = Join-Path $env:USERPROFILE '.local\share\ogre-browser\cef.log'
-          if (Test-Path $cef) { Get-Content $cef -Tail 60 | Out-File -Append $report }
+          if (Test-Path $cef) { Get-Content $cef -Tail 8 | Out-File -Append $report }
           Get-ChildItem (Join-Path $env:USERPROFILE '.local\share\ogre-browser') | Out-File -Append $report
+          $il = Join-Path $env:USERPROFILE '.local\share\ogre-browser\instance.log'
+          if (Test-Path $il) { Get-Content $il | Out-File -Append $report }
           Get-Content $report
           if (-not $exited) { throw 'second launch did not hand off and exit' }
           if (-not (Select-String -Path $report -Pattern 'OgreBrowserHTML' -Quiet)) { throw 'browser registration missing' }

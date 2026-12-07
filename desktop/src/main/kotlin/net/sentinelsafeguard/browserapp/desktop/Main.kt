@@ -53,11 +53,22 @@ fun main(args: Array<String>) {
     // hands its links to the running window and exits instead of
     // starting a second engine on the same profile.
     val instance = SingleInstance(dirs.root)
-    if (!instance.tryBecomePrimary()) {
-        instance.forward(launchLinks)
-        // Exit explicitly: a bare return left the launcher process
-        // alive on Windows (seen in the 1.6.1 CI run).
-        exitProcess(0)
+    when (instance.claim()) {
+        SingleInstance.Role.PRIMARY -> Unit
+        SingleInstance.Role.SECONDARY -> {
+            // Another Ogre owns the profile: hand over and leave,
+            // even if it does not answer (never a second engine).
+            instance.log("forwarded=${instance.forward(launchLinks)}")
+            exitProcess(0)
+        }
+        SingleInstance.Role.UNKNOWN -> {
+            // Lock unreadable: if a running Ogre answers, hand over;
+            // only when nobody does, start normally.
+            if (instance.forward(launchLinks, attempts = 3)) {
+                instance.log("forwarded=true (unknown lock)")
+                exitProcess(0)
+            }
+        }
     }
     // Register Ogre as a browser with the OS (per user, packaged
     // launches only) off the startup path.

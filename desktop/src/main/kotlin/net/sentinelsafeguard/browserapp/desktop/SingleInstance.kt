@@ -43,24 +43,48 @@ class SingleInstance(private val dir: File) {
     private var channel: FileChannel? = null
     private var lock: FileLock? = null
 
-    /** True when this process is the one Ogre (it then holds the
-     *  lock for its whole life; the OS releases it on exit). */
-    fun tryBecomePrimary(): Boolean {
+    enum class Role { PRIMARY, SECONDARY, UNKNOWN }
+
+    private val logFile = File(dir, "instance.log")
+
+    /** Small diagnostic trail (pid, role, hand-off result); kept short. */
+    fun log(line: String) {
+        runCatching {
+            if (logFile.length() > 64_000) logFile.delete()
+            logFile.appendText("${java.time.Instant.now()} pid=${ProcessHandle.current().pid()} $line
+")
+        }
+    }
+
+    /** PRIMARY: this process is the one Ogre (it holds the lock for
+     *  its whole life; the OS releases it on exit). SECONDARY:
+     *  another Ogre holds it. UNKNOWN: the lock could not be
+     *  checked at all — the caller tries a hand-off first and only
+     *  starts if nobody answers. */
+    fun claim(): Role {
         dir.mkdirs()
-        return runCatching {
+        val role = try {
             val ch = RandomAccessFile(lockFile, "rw").channel
             // Held by this same JVM counts as taken, like another process.
             val l = try { ch.tryLock() } catch (_: OverlappingFileLockException) { null }
             if (l == null) {
                 ch.close()
-                false
+                Role.SECONDARY
             } else {
                 channel = ch
                 lock = l
-                true
+                Role.PRIMARY
             }
-        }.getOrDefault(true) // an unlockable FS must never stop Ogre starting
+        } catch (t: Throwable) {
+            log("lock check failed: ${t.javaClass.simpleName}: ${t.message}")
+            Role.UNKNOWN
+        }
+        log("role=$role")
+        return role
     }
+
+    /** True when this process should run the browser. */
+    fun tryBecomePrimary(): Boolean = claim() == Role.PRIMARY
 
     /** Primary side: accept hand-offs on a daemon thread. */
     fun listen(onLinks: (List<String>) -> Unit) {
@@ -86,8 +110,8 @@ class SingleInstance(private val dir: File) {
 
     /** Secondary side: hand [links] to the running Ogre. Retries
      *  briefly while the primary is still starting up. */
-    fun forward(links: List<String>): Boolean {
-        repeat(25) {
+    fun forward(links: List<String>, attempts: Int = 25): Boolean {
+        repeat(attempts) {
             val sent = runCatching {
                 val (port, token) = portFile.readLines().let { it[0].trim().toInt() to it[1].trim() }
                 Socket().use { s ->
