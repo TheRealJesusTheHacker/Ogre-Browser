@@ -271,4 +271,10 @@
     <string name="default_browser_set_button">Establecer Ogre Browser como predeterminado</string>
     <string name="home_default_browser_banner">Haz que Ogre Browser sea tu navegador predeterminado, para que los enlaces web se abran aquí.</string>
     <string name="dismiss">Descartar</string>
+    <!-- 1.4.0 look polish: short labels for compact controls -->
+    <string name="default_browser_set_short">Hacer predeterminado</string>
+    <string name="not_now">Ahora no</string>
+    <string name="tray_new_normal">Nueva</string>
+    <string name="tray_new_private">Privada</string>
+    <string name="tray_new_tor">Tor</string>
 </resources>

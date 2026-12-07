@@ -33,6 +33,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
@@ -66,6 +70,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -87,6 +92,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -113,6 +120,9 @@ import net.sentinelsafeguard.browserapp.tor.TorActivity
 import net.sentinelsafeguard.browserapp.tor.TorStatus
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelAmber
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainer
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainerHigh
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreenDim
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelOnGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelDanger
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
@@ -532,16 +542,37 @@ private fun ChromeBar(
     // ChromeLogic.kt for the root-cause record.
     val indicator = ChromeLogic.indicatorFor(tab?.kind ?: TabKind.NORMAL, tab?.url ?: "")
 
+    // 1.4.0 polish: the address shows the HOST until the field is
+    // focused (Chrome's convention) — the full URL in a ~140dp
+    // field read as "en.wiki|". Focus or typing restores the full
+    // address for editing.
+    var focused by remember { mutableStateOf(false) }
+    val onHome = tab == null || tab.url.isBlank()
+    val shownText = when {
+        editing || focused -> addressText
+        else -> UrlLogic.hostOf(addressText).ifBlank { addressText.removePrefix("https://") }
+    }
+
     Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.goBack() }, enabled = tab?.canGoBack == true) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+            // 1.4.0 polish: back appears only when there is history
+            // to go back to — Android's system back gesture covers
+            // the rest, and a permanently-greyed arrow cost the
+            // address field 48dp on every page.
+            if (tab?.canGoBack == true) {
+                IconButton(onClick = { vm.goBack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                }
             }
-            SentinelOmnibox(
-                text = if (editing) addressText else addressText.removePrefix("https://"),
+            if (onHome && !focused) {
+                // Home already carries its own large search field;
+                // the toolbar does not repeat it (Chrome NTP rule).
+                Spacer(Modifier.weight(1f))
+            } else SentinelOmnibox(
+                text = shownText,
                 onTextChange = {
                     editing = true
                     addressText = it
@@ -550,6 +581,7 @@ private fun ChromeBar(
                     vm.submitAddress(addressText)
                     editing = false
                 },
+                onFocusChange = { focused = it },
                 indicator = indicator,
                 indicatorContentDescription = stringResource(
                     when (indicator) {
@@ -563,11 +595,9 @@ private fun ChromeBar(
                     },
                 ),
                 onIndicatorClick = onShields,
-                trailing = ChromeLogic.trailingFor(
-                    loading = tab?.loading == true,
-                    hasPage = tab?.hasPage == true,
-                    alwaysShow = false,
-                ),
+                // Reload lives in the menu's action row (1.4.0); the
+                // field keeps only STOP, while a load is running.
+                trailing = if (tab?.loading == true) OmniboxTrailing.STOP else OmniboxTrailing.NONE,
                 onTrailingClick = { vm.reloadOrStop() },
                 hint = stringResource(R.string.address_hint),
                 reduced = reduced,
@@ -606,7 +636,13 @@ private fun ChromeBar(
             ) {
                 Icon(Icons.Filled.Star, stringResource(R.string.menu_bookmarks))
             }
-            IconButton(onClick = onTabs) {
+            val tabsLabel = stringResource(R.string.tabs)
+            IconButton(
+                onClick = onTabs,
+                // 1.4.0: a spoken name for the tab switcher (it had
+                // none — TalkBack read only the bare count).
+                modifier = Modifier.semantics { contentDescription = "$tabsLabel: $tabCount" },
+            ) {
                 TabsCountBox(count = tabCount)
             }
             Box {
@@ -620,6 +656,16 @@ private fun ChromeBar(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    // 1.4.0 polish: the page actions ride one icon
+                    // row at the top of the menu (Chrome's action
+                    // row): forward, favorite, reload, share.
+                    MenuActionRow(
+                        vm = vm,
+                        tab = tab,
+                        onDone = { menuOpen = false },
+                        onShare = { t -> sharePage(context, t) },
+                    )
+                    HorizontalDivider()
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.menu_new_tab)) },
                         leadingIcon = { Icon(Icons.Filled.Add, null) },
@@ -644,35 +690,7 @@ private fun ChromeBar(
                             onNewTorTab()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.forward)) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null) },
-                        enabled = tab?.canGoForward == true,
-                        onClick = {
-                            menuOpen = false
-                            vm.goForward()
-                        },
-                    )
                     HorizontalDivider()
-                    if (tab?.hasPage == true && PrivacyRules.canBookmark(tab.kind)) {
-                        val marked = vm.isBookmarked(tab.url)
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (marked) R.string.menu_remove_bookmark else R.string.menu_add_bookmark,
-                                    ),
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(if (marked) Icons.Filled.Star else Icons.Filled.StarBorder, null)
-                            },
-                            onClick = {
-                                menuOpen = false
-                                vm.toggleBookmark()
-                            },
-                        )
-                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.menu_bookmarks)) },
                         leadingIcon = { Icon(Icons.Filled.Star, null) },
@@ -719,14 +737,6 @@ private fun ChromeBar(
                             },
                             onClick = {
                                 vm.setSiteDesktopMode(!tab.desktopMode)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_share)) },
-                            leadingIcon = { Icon(Icons.Filled.Share, null) },
-                            onClick = {
-                                menuOpen = false
-                                sharePage(context, tab)
                             },
                         )
                         DropdownMenuItem(
@@ -783,6 +793,42 @@ private fun ChromeBar(
                 color = SentinelGreen,
                 trackColor = Color.Transparent,
             )
+        }
+    }
+}
+
+@Composable
+private fun MenuActionRow(
+    vm: BrowserViewModel,
+    tab: TabState?,
+    onDone: () -> Unit,
+    onShare: (TabState) -> Unit,
+) {
+    val hasPage = tab?.hasPage == true
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        IconButton(
+            onClick = { onDone(); vm.goForward() },
+            enabled = tab?.canGoForward == true,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.forward))
+        }
+        val canMark = hasPage && tab != null && PrivacyRules.canBookmark(tab.kind)
+        val marked = canMark && vm.isBookmarked(tab!!.url)
+        IconButton(onClick = { onDone(); vm.toggleBookmark() }, enabled = canMark) {
+            Icon(
+                if (marked) Icons.Filled.Star else Icons.Filled.StarBorder,
+                stringResource(if (marked) R.string.menu_remove_bookmark else R.string.menu_add_bookmark),
+                tint = if (marked) SentinelGreen else LocalContentColor.current,
+            )
+        }
+        IconButton(onClick = { onDone(); vm.reloadOrStop() }, enabled = hasPage) {
+            Icon(Icons.Filled.Refresh, stringResource(R.string.reload))
+        }
+        IconButton(onClick = { onDone(); tab?.let(onShare) }, enabled = hasPage) {
+            Icon(Icons.Filled.Share, stringResource(R.string.menu_share))
         }
     }
 }
@@ -870,21 +916,50 @@ private fun HomeSurface(
         }
         if (DefaultBrowser.shouldShowHomeBanner(isDefaultBrowser, defaultBannerDismissed)) {
             Spacer(Modifier.height(16.dp))
+            // 1.4.0 polish: the banner is a proper card — the mark
+            // of what it is about, the sentence, and one emerald
+            // primary action beside a quiet "Not now".
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(SentinelContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(SentinelSurfaceVariant)
+                    .border(1.dp, SentinelContainerHigh, RoundedCornerShape(16.dp))
+                    .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
             ) {
-                Text(
-                    stringResource(R.string.home_default_browser_banner),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Row {
-                    TextButton(onClick = onSetDefaultBrowser) {
-                        Text(stringResource(R.string.default_browser_set_button))
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Language, null, tint = SentinelGreen, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        stringResource(R.string.home_default_browser_banner),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SentinelText,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     TextButton(onClick = onDismissDefaultBanner) {
-                        Text(stringResource(R.string.dismiss))
+                        Text(
+                            stringResource(R.string.not_now),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SentinelMuted,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Button(
+                        onClick = onSetDefaultBrowser,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SentinelGreen,
+                            contentColor = SentinelOnGreen,
+                        ),
+                        shape = RoundedCornerShape(percent = 50),
+                    ) {
+                        Text(
+                            stringResource(R.string.default_browser_set_short),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
                     }
                 }
             }
@@ -1063,63 +1138,8 @@ private fun TabTray(
                 Triple(true, true, state.tabs.filter { it.kind == TabKind.TOR }),
             ).filter { it.third.isNotEmpty() }
         }
-        LazyColumn(Modifier.fillMaxWidth()) {
-            // The Tor section header + controls always show, even
-            // with no Tor tabs yet — this is the Tor entry point.
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.tray_tor_section),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = SentinelMuted,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(
-                            when (torStatus) {
-                                TorStatus.READY -> R.string.tor_status_connected
-                                TorStatus.STARTING -> R.string.tor_status_connecting
-                                TorStatus.FAILED -> R.string.tor_status_failed
-                                TorStatus.STOPPING -> R.string.tor_status_stopping
-                                TorStatus.OFF -> R.string.tor_status_off
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (torStatus == TorStatus.READY) SentinelGreen else SentinelMuted,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (torStatus == TorStatus.READY || torStatus == TorStatus.STARTING) {
-                        TextButton(onClick = onStopTor) {
-                            Text(stringResource(R.string.tor_stop))
-                        }
-                    }
-                }
-                // 1.1.1: the failure stage + captured error,
-                // under the Tor section header.
-                if (torStatus == TorStatus.FAILED && torFailure != null) {
-                    TorFailureLine(torFailure, Modifier.padding(top = 4.dp))
-                }
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(onClick = onNewTorTab) {
-                        Icon(Icons.Filled.VpnKey, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (torStatus == TorStatus.STARTING) {
-                                stringResource(R.string.tor_status_connecting)
-                            } else {
-                                stringResource(R.string.tor_new_tab)
-                            },
-                        )
-                    }
-                    TextButton(onClick = onTorConnections) {
-                        Text(stringResource(R.string.tor_connections_title))
-                    }
-                }
-            }
-            sections.forEach { (ephemeral, isTor, tabs) ->
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            sections.filter { !it.second }.forEach { (ephemeral, isTor, tabs) ->
                 item {
                     Row(
                         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
@@ -1157,23 +1177,78 @@ private fun TabTray(
                     )
                 }
             }
+            // 1.4.0 polish: ONE Tor block — through 1.3.9 the Tor
+            // header rendered twice (the always-on control header
+            // at the top and a second section header above the Tor
+            // tabs at the bottom). Now: normal, private, then the
+            // Tor header with its controls directly above its tabs.
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.tray_tor_section),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = SentinelMuted,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(
+                            when (torStatus) {
+                                TorStatus.READY -> R.string.tor_status_connected
+                                TorStatus.STARTING -> R.string.tor_status_connecting
+                                TorStatus.FAILED -> R.string.tor_status_failed
+                                TorStatus.STOPPING -> R.string.tor_status_stopping
+                                TorStatus.OFF -> R.string.tor_status_off
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (torStatus == TorStatus.READY) SentinelGreen else SentinelMuted,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (torStatus == TorStatus.READY || torStatus == TorStatus.STARTING) {
+                        TextButton(onClick = onStopTor) {
+                            Text(stringResource(R.string.tor_stop))
+                        }
+                    }
+                }
+                // 1.1.1: the failure stage + captured error,
+                // under the Tor section header.
+                if (torStatus == TorStatus.FAILED && torFailure != null) {
+                    TorFailureLine(torFailure, Modifier.padding(top = 4.dp))
+                }
+                // New Tor tab lives in the tile row below (1.4.0);
+                // the status line above already says "Connecting".
+                Row(Modifier.fillMaxWidth()) {
+                    TextButton(onClick = onTorConnections) {
+                        Text(stringResource(R.string.tor_connections_title))
+                    }
+                }
+            }
+            val torTabs = state.tabs.filter { it.kind == TabKind.TOR }
+            itemsIndexed(torTabs) { index, tab ->
+                TabRow(
+                    tab = tab,
+                    selected = tab.id == state.selectedId,
+                    modifier = Modifier.listEntrance(entrance, index),
+                    onPick = { onPick(tab.id) },
+                    onClose = { vm.closeTorTabFromTray(tab.id) },
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = { vm.newTab(TabKind.NORMAL); onDone() }) {
-                Icon(Icons.Filled.Add, null)
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.menu_new_tab))
+        Spacer(Modifier.height(12.dp))
+        // 1.4.0 polish: three equal tiles (icon over a short label)
+        // replace three long text buttons that wrapped at phone width.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TrayNewTile(Icons.Filled.Add, stringResource(R.string.tray_new_normal), reduced, Modifier.weight(1f)) {
+                vm.newTab(TabKind.NORMAL); onDone()
             }
-            TextButton(onClick = { vm.newTab(TabKind.PRIVATE); onDone() }) {
-                Icon(Icons.Filled.VisibilityOff, null)
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.menu_new_private_tab))
+            TrayNewTile(Icons.Filled.VisibilityOff, stringResource(R.string.tray_new_private), reduced, Modifier.weight(1f)) {
+                vm.newTab(TabKind.PRIVATE); onDone()
             }
-            TextButton(onClick = { onNewTorTab() }) {
-                Icon(Icons.Filled.VpnKey, null)
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.menu_new_tor_tab))
+            TrayNewTile(Icons.Filled.VpnKey, stringResource(R.string.tray_new_tor), reduced, Modifier.weight(1f)) {
+                onNewTorTab()
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -1188,22 +1263,39 @@ private fun TabRow(
     onPick: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .background(if (selected) SentinelContainer else SentinelSurfaceVariant)
+            .border(1.dp, if (selected) SentinelGreenDim else SentinelContainer, shape)
             .clickable(onClick = onPick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (PrivacyRules.isEphemeral(tab.kind)) {
-            Icon(Icons.Filled.VisibilityOff, null, tint = SentinelGreen, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+        // 1.4.0 polish: every row leads with its kind — a host
+        // monogram for normal tabs, the private eye, or the Tor key
+        // (Tor rows used to borrow the private icon).
+        Box(
+            Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(SentinelContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (tab.kind) {
+                TabKind.TOR -> Icon(Icons.Filled.VpnKey, null, tint = SentinelGreen, modifier = Modifier.size(18.dp))
+                TabKind.PRIVATE -> Icon(Icons.Filled.VisibilityOff, null, tint = SentinelGreen, modifier = Modifier.size(18.dp))
+                TabKind.NORMAL -> Text(
+                    UrlLogic.hostOf(tab.url).removePrefix("www.").take(1).uppercase().ifBlank { "•" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (selected) SentinelGreen else SentinelMuted,
+                )
+            }
         }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 tab.title.ifBlank { tab.url.ifBlank { stringResource(R.string.tab_untitled) } },
                 style = MaterialTheme.typography.bodyLarge,
+                color = SentinelText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1218,10 +1310,35 @@ private fun TabRow(
             }
         }
         IconButton(onClick = onClose) {
-            Icon(Icons.Filled.Close, stringResource(R.string.tray_close_tab))
+            Icon(Icons.Filled.Close, stringResource(R.string.tray_close_tab), tint = SentinelMuted)
         }
     }
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun TrayNewTile(
+    icon: ImageVector,
+    label: String,
+    reduced: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val press = rememberPressable(reduced)
+    Column(
+        modifier.height(64.dp)
+            .scale(press.scale)
+            .clip(RoundedCornerShape(16.dp))
+            .background(SentinelSurfaceVariant)
+            .border(1.dp, SentinelContainer, RoundedCornerShape(16.dp))
+            .clickable(interactionSource = press.interaction, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, tint = SentinelGreen, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = SentinelText, maxLines = 1)
+    }
 }
 
 @Composable

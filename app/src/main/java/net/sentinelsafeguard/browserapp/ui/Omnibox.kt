@@ -82,6 +82,7 @@ fun SentinelOmnibox(
     hint: String,
     reduced: Boolean,
     modifier: Modifier = Modifier,
+    onFocusChange: (Boolean) -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(percent = 50)
@@ -118,7 +119,12 @@ fun SentinelOmnibox(
             value = text,
             onValueChange = onTextChange,
             modifier = Modifier.weight(1f)
-                .onFocusChanged { focused = it.isFocused },
+                .onFocusChanged {
+                    if (focused != it.isFocused) {
+                        focused = it.isFocused
+                        onFocusChange(it.isFocused)
+                    }
+                },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = SentinelText),
             cursorBrush = SolidColor(SentinelGreen),

@@ -1,12 +1,12 @@
 package net.sentinelsafeguard.browserapp.desktop
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
+import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tor.TorChildArgs
 import net.sentinelsafeguard.browserapp.ui.BrowserWindow
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme
@@ -54,9 +54,17 @@ fun main(args: Array<String>) {
             },
             title = Strings.get("home_title"),
             icon = windowIcon(),
-            state = rememberWindowState(width = 1280.dp, height = 860.dp),
+            state = rememberFittedWindowState(1280f, 860f),
         ) {
             controller.frameProvider = { window }
+            // Desktop 1.6.0: links handed over at launch (the OS's
+            // "open with", a .desktop %u, a shortcut target) open in
+            // new tabs instead of being ignored. Only http(s) — any
+            // other argument is not a page to load.
+            LaunchedEffect(Unit) {
+                args.filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+                    .forEach { controller.newTab(TabKind.NORMAL, it) }
+            }
             SentinelTheme {
                 BrowserWindow(controller)
             }
