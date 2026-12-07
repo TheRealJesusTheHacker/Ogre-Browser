@@ -51,8 +51,7 @@ class SingleInstance(private val dir: File) {
     fun log(line: String) {
         runCatching {
             if (logFile.length() > 64_000) logFile.delete()
-            logFile.appendText("${java.time.Instant.now()} pid=${ProcessHandle.current().pid()} $line
-")
+            logFile.appendText("${java.time.Instant.now()} pid=${ProcessHandle.current().pid()} $line\n")
         }
     }
 
