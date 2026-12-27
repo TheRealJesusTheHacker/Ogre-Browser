@@ -807,3 +807,4 @@ jobs:
           name: first-launch-proof-ogre
           path: ${{ runner.temp }}/proof-out
           if-no-files-found: warn
+          retention-days: 14
