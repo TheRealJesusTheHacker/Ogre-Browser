@@ -81,3 +81,4 @@ jobs:
           name: Ogre-Browser-Desktop-Windows
           path: desktop/build/compose/binaries/main-release/exe/*.exe
           if-no-files-found: error
+          retention-days: 7
