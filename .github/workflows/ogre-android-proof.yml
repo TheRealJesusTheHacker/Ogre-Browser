@@ -191,6 +191,7 @@ jobs:
           name: ogre-android-proof-${{ inputs.route }}
           path: proof-out/
           if-no-files-found: warn
+          retention-days: 14
 
       - name: Verdict gate (full bar only)
         if: always()
