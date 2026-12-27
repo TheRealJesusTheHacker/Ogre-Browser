@@ -131,6 +131,7 @@ jobs:
         with:
           name: android-shots
           path: shots/
+          retention-days: 7
 
   windows:
     runs-on: windows-latest
@@ -205,3 +206,4 @@ jobs:
         with:
           name: windows-shots
           path: shots/
+          retention-days: 7
