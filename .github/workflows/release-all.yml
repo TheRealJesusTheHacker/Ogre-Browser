@@ -138,6 +138,7 @@ jobs:
           name: apk
           path: out/*.apk
           if-no-files-found: error
+          retention-days: 7
 
   linux:
     needs: plan
@@ -169,6 +170,7 @@ jobs:
           name: deb
           path: out/*.deb
           if-no-files-found: error
+          retention-days: 7
 
   windows:
     needs: plan
@@ -205,6 +207,7 @@ jobs:
           name: exe
           path: out/*.exe
           if-no-files-found: error
+          retention-days: 7
 
   publish:
     needs: [plan, android, linux, windows]
