@@ -5,6 +5,8 @@ import net.sentinelsafeguard.browserapp.tabs.TabKind
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 // ---------------------------------------------------------------------------
 // The app's own persistent lists: bookmarks, history, downloads,
@@ -81,7 +83,13 @@ class JsonFile(
             if (tempTag.isNullOrBlank()) file.name + ".tmp" else "${file.name}.$tempTag.tmp",
         )
         tmp.writeText(json.toString())
-        check(tmp.renameTo(file)) { "atomic rename failed for ${file.name}" }
+        // Not File.renameTo: on Windows it refuses to replace an
+        // existing file, so there every store kept its first write
+        // and threw on all later ones.
+        Files.move(
+            tmp.toPath(), file.toPath(),
+            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
+        )
     }
 }
 
