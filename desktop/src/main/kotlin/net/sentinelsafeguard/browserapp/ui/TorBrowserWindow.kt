@@ -754,13 +754,18 @@ private fun TorCefViewport(controller: TorWindowController, tab: TabState) {
     LaunchedEffect(tab.id, controller.host.engineState) {
         if (controller.host.isReady) controller.ensureBrowser(tab)
     }
+    // See CefViewport in BrowserWindow.kt: no embedded panel until
+    // there is an engine, or it covers the "starting" text.
+    val engineReady = controller.host.engineState == CefHost.EngineState.READY
     Box(Modifier.fillMaxSize()) {
-        SwingPanel(
-            factory = { swingPanel },
-            modifier = Modifier.fillMaxSize(),
-            update = { controller.host.attach(tab.id, it) },
-        )
-        if (!controller.host.isReady) {
+        if (engineReady) {
+            SwingPanel(
+                factory = { swingPanel },
+                modifier = Modifier.fillMaxSize(),
+                update = { controller.host.attach(tab.id, it) },
+            )
+        }
+        if (!engineReady) {
             Column(
                 Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.Center,

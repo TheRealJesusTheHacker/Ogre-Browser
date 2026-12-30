@@ -17,9 +17,15 @@ import javax.swing.SwingUtilities
 
 // ---------------------------------------------------------------------------
 // Ogre Browser for desktop — entry point. Data lives under the
-// XDG data dir (~/.local/share/ogre-browser on Linux); the
-// engine starts eagerly so the first navigation is not the one
-// paying the ~350 MB first-run extraction. Shutdown runs the
+// XDG data dir (~/.local/share/ogre-browser on Linux).
+//
+// Order of a start (the window comes first):
+//   1. claim the profile, and accept hand-offs from later
+//      launches right away (LaunchQueue holds them),
+//   2. show the window with the Home page,
+//   3. only then start the engine and register with the OS.
+// An address asked for before the engine is up waits in the
+// controller and loads once it is ready. Shutdown runs the
 // controller's orderly teardown (clear-on-exit, Tor daemon,
 // engine) before the process exits.
 // ---------------------------------------------------------------------------
@@ -53,39 +59,20 @@ fun main(args: Array<String>) {
     // hands its links to the running window and exits instead of
     // starting a second engine on the same profile.
     val instance = SingleInstance(dirs.root)
-    // A running Ogre that answers the hand-off wins outright. This
-    // does not rely on the lock below, which Windows did not enforce
-    // between two launches in CI (both logged role=PRIMARY).
-    if (instance.forward(launchLinks, attempts = 1)) {
-        instance.log("forwarded=true (live instance)")
-        exitProcess(0)
-    }
-    when (instance.claim()) {
-        SingleInstance.Role.PRIMARY -> Unit
-        SingleInstance.Role.SECONDARY -> {
-            // Another Ogre owns the profile: hand over and leave,
-            // even if it does not answer (never a second engine).
-            instance.log("forwarded=${instance.forward(launchLinks)}")
-            exitProcess(0)
-        }
-        SingleInstance.Role.UNKNOWN -> {
-            // Lock unreadable: if a running Ogre answers, hand over;
-            // only when nobody does, start normally.
-            if (instance.forward(launchLinks, attempts = 3)) {
-                instance.log("forwarded=true (unknown lock)")
-                exitProcess(0)
-            }
-        }
-    }
-    // Register Ogre as a browser with the OS (per user, packaged
-    // launches only) off the startup path.
-    Thread({ instance.log("registered=${OsRegistrar().ensureRegistered()} app-path=${System.getProperty("jpackage.app-path")}") }, "ogre-os-registration")
-        .apply { isDaemon = true }.start()
-    val controller = BrowserController(dirs)
-    controller.host.ensureStarted()
+    val startup = StartupLog(write = instance::log)
+    startup.mark(StartupPhase.MAIN)
+    if (!instance.enter(launchLinks)) exitProcess(0)
+    // This process owns the profile: take hand-offs from now on,
+    // window or not, so a click during startup is never lost.
+    val handOffs = LaunchQueue()
+    instance.listen(handOffs::offer)
+    startup.mark(StartupPhase.ACCEPTING_LINKS)
+    val controller = BrowserController(dirs, startup)
+    startup.mark(StartupPhase.CONTROLLER)
     application {
         Window(
             onCloseRequest = {
+                instance.stopListening()
                 controller.shutdown()
                 exitApplication()
             },
@@ -94,13 +81,21 @@ fun main(args: Array<String>) {
             state = rememberFittedWindowState(1280f, 860f),
         ) {
             controller.frameProvider = { window }
+            AfterFirstFrame {
+                startup.mark(StartupPhase.FIRST_FRAME)
+                controller.onWindowShown()
+                // Register Ogre as a browser with the OS (per user,
+                // packaged launches only), off the startup path.
+                Thread({ instance.log("registered=${OsRegistrar().ensureRegistered()} app-path=${System.getProperty("jpackage.app-path")}") }, "ogre-os-registration")
+                    .apply { isDaemon = true }.start()
+            }
             // Links handed over at launch (the OS's "open with", a
             // .desktop %u, the Windows ProgId "%1") open in new tabs;
             // links forwarded by a later launch do the same and bring
             // this window to the front. Only http(s) is accepted.
             LaunchedEffect(Unit) {
                 launchLinks.forEach { controller.newTab(TabKind.NORMAL, it) }
-                instance.listen { links ->
+                handOffs.attach { links ->
                     SwingUtilities.invokeLater {
                         links.forEach { controller.newTab(TabKind.NORMAL, it) }
                         if (window.extendedState and Frame.ICONIFIED != 0) {

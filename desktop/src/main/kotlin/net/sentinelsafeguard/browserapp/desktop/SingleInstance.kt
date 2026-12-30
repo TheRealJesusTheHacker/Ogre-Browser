@@ -42,6 +42,7 @@ class SingleInstance(private val dir: File) {
     private val portFile = File(dir, "instance.port")
     private var channel: FileChannel? = null
     private var lock: FileLock? = null
+    @Volatile private var socket: ServerSocket? = null
 
     enum class Role { PRIMARY, SECONDARY, UNKNOWN }
 
@@ -65,17 +66,7 @@ class SingleInstance(private val dir: File) {
     fun claim(): Role {
         dir.mkdirs()
         val role = try {
-            val ch = RandomAccessFile(lockFile, "rw").channel
-            // Held by this same JVM counts as taken, like another process.
-            val l = try { ch.tryLock() } catch (_: OverlappingFileLockException) { null }
-            if (l == null) {
-                ch.close()
-                Role.SECONDARY
-            } else {
-                channel = ch
-                lock = l
-                Role.PRIMARY
-            }
+            if (tryLock()) Role.PRIMARY else Role.SECONDARY
         } catch (t: Throwable) {
             log("lock check failed: ${t.javaClass.simpleName}: ${t.message}")
             Role.UNKNOWN
@@ -87,11 +78,67 @@ class SingleInstance(private val dir: File) {
     /** True when this process should run the browser. */
     fun tryBecomePrimary(): Boolean = claim() == Role.PRIMARY
 
-    /** Primary side: accept hand-offs on a daemon thread. */
+    /** Decides this launch: true = run the browser, false = the
+     *  [links] are with the running Ogre and this process may go.
+     *  A running Ogre that answers wins outright; that does not
+     *  rely on the lock, which Windows did not enforce between two
+     *  launches in CI (both logged role=PRIMARY). When the lock is
+     *  taken but nobody answers, the owner is either still opening
+     *  its socket or on its way out, so this waits for whichever
+     *  comes first: an answer, or the profile becoming free. It
+     *  never starts a second engine on a profile in use. */
+    fun enter(links: List<String>, waitMs: Long = 30_000): Boolean {
+        if (forward(links, attempts = 1)) {
+            log("forwarded=true (live instance)")
+            return false
+        }
+        when (claim()) {
+            Role.PRIMARY -> return true
+            Role.UNKNOWN -> {
+                // Lock unreadable: start only when nobody answers.
+                val sent = forward(links, attempts = 3)
+                if (sent) log("forwarded=true (unknown lock)")
+                return !sent
+            }
+            Role.SECONDARY -> Unit
+        }
+        val deadline = System.nanoTime() + waitMs * 1_000_000
+        while (System.nanoTime() < deadline) {
+            Thread.sleep(200)
+            if (forward(links, attempts = 1)) {
+                log("forwarded=true")
+                return false
+            }
+            if (runCatching { tryLock() }.getOrDefault(false)) {
+                log("role=PRIMARY (after waiting)")
+                return true
+            }
+        }
+        log("forwarded=false")
+        return false
+    }
+
+    private fun tryLock(): Boolean {
+        val ch = RandomAccessFile(lockFile, "rw").channel
+        // Held by this same JVM counts as taken, like another process.
+        val l = try { ch.tryLock() } catch (_: OverlappingFileLockException) { null }
+        if (l == null) {
+            ch.close()
+            return false
+        }
+        channel = ch
+        lock = l
+        return true
+    }
+
+    /** Primary side: accept hand-offs on a daemon thread. Called as
+     *  soon as this process owns the profile, before any window
+     *  exists — [onLinks] queues until there is one (LaunchQueue). */
     fun listen(onLinks: (List<String>) -> Unit) {
         val token = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val server = runCatching { ServerSocket(0, 16, InetAddress.getLoopbackAddress()) }.getOrNull() ?: return
-        runCatching { portFile.writeText("${server.localPort}\n$token\n") }
+        socket = server
+        runCatching { portFile.writeText("${server.localPort}\n$token\n${ProcessHandle.current().pid()}\n") }
         Thread({
             while (true) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
@@ -113,12 +160,35 @@ class SingleInstance(private val dir: File) {
         }, "ogre-single-instance").apply { isDaemon = true }.start()
     }
 
+    /** Gives the profile back. The OS does this when the process
+     *  ends; only tests need it sooner. */
+    internal fun release() {
+        runCatching { lock?.release() }
+        runCatching { channel?.close() }
+    }
+
+    /** The window is closing: stop taking hand-offs nobody would
+     *  show. A launch from here on waits for the profile instead
+     *  and opens its own window (see [enter]). */
+    fun stopListening() {
+        runCatching { socket?.close() }
+        runCatching { portFile.delete() }
+    }
+
     /** Secondary side: hand [links] to the running Ogre. Retries
      *  briefly while the primary is still starting up. */
     fun forward(links: List<String>, attempts: Int = 25): Boolean {
-        repeat(attempts) {
+        repeat(attempts) { attempt ->
+            if (attempt > 0) Thread.sleep(200)
             val sent = runCatching {
-                val (port, token) = portFile.readLines().let { it[0].trim().toInt() to it[1].trim() }
+                val lines = portFile.readLines()
+                val (port, token) = lines[0].trim().toInt() to lines[1].trim()
+                // Left behind by an Ogre that is gone: nobody to ask.
+                // Without this check every start after a normal exit
+                // waited for a connection to a closed port (Windows
+                // retries a refused loopback connect for ~2 s).
+                val owner = lines.getOrNull(2)?.trim()?.toLongOrNull()
+                if (owner != null && !isAlive(owner)) return@runCatching false
                 Socket().use { s ->
                     s.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 1000)
                     s.soTimeout = 3000
@@ -134,8 +204,10 @@ class SingleInstance(private val dir: File) {
                 }
             }.getOrDefault(false)
             if (sent) return true
-            Thread.sleep(200)
         }
         return false
     }
+
+    private fun isAlive(pid: Long): Boolean =
+        ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
 }

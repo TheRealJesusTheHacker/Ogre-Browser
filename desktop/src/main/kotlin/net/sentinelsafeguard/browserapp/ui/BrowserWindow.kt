@@ -91,14 +91,18 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.VpnKey
 import net.sentinelsafeguard.browserapp.data.DefaultBrowser
 import net.sentinelsafeguard.browserapp.desktop.BrowserController
+import net.sentinelsafeguard.browserapp.desktop.DefaultBrowserStatus
 import net.sentinelsafeguard.browserapp.desktop.DefaultState
 import net.sentinelsafeguard.browserapp.desktop.Panel
 import net.sentinelsafeguard.browserapp.desktop.Strings
+import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.tabs.PrivacyRules
 import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tabs.TabState
@@ -925,13 +929,19 @@ private fun CefViewport(controller: BrowserController, tab: TabState) {
     LaunchedEffect(tab.id, controller.host.engineState) {
         if (controller.host.isReady) controller.ensureBrowser(tab)
     }
+    // Until the engine is up there is nothing to embed, and an
+    // embedded panel would cover the "starting" text: AWT content
+    // always draws above Compose content.
+    val engineReady = controller.host.engineState == CefHost.EngineState.READY
     Box(Modifier.fillMaxSize().background(SentinelText.copy(alpha = 0f))) {
-        SwingPanel(
-            factory = { swingPanel },
-            modifier = Modifier.fillMaxSize(),
-            update = { controller.host.attach(tab.id, it) },
-        )
-        if (!controller.host.isReady) {
+        if (engineReady) {
+            SwingPanel(
+                factory = { swingPanel },
+                modifier = Modifier.fillMaxSize(),
+                update = { controller.host.attach(tab.id, it) },
+            )
+        }
+        if (!engineReady) {
             Column(
                 Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.Center,
@@ -1004,14 +1014,19 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
         // status is read once per window session and refreshed
         // after a set attempt, exactly as the Settings panel
         // keeps its own copy.
-        var defaultStatus by remember {
-            mutableStateOf(controller.defaultBrowser.status())
+        // Reading the status runs a system tool (reg.exe,
+        // xdg-settings): never on the event thread, where it held
+        // back the first frame. The banner waits for the answer.
+        var defaultStatus by remember { mutableStateOf<DefaultBrowserStatus?>(null) }
+        LaunchedEffect(Unit) {
+            defaultStatus = withContext(Dispatchers.IO) { controller.defaultBrowser.status() }
         }
         var bannerDismissed by remember {
             mutableStateOf(controller.desktopSettings.defaultBrowserBannerDismissed)
         }
-        if (DefaultBrowser.shouldShowHomeBanner(
-                isDefault = defaultStatus.state == DefaultState.IS_DEFAULT,
+        val knownStatus = defaultStatus
+        if (knownStatus != null && DefaultBrowser.shouldShowHomeBanner(
+                isDefault = knownStatus.state == DefaultState.IS_DEFAULT,
                 dismissed = bannerDismissed,
             )
         ) {

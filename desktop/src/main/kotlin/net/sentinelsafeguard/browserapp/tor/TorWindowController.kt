@@ -16,6 +16,7 @@ import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
 import net.sentinelsafeguard.browserapp.desktop.DataDirs
 import net.sentinelsafeguard.browserapp.desktop.DesktopSettings
+import net.sentinelsafeguard.browserapp.desktop.StartupLog
 import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.engine.CefHostEvents
 import net.sentinelsafeguard.browserapp.engine.CosmeticCounts
@@ -127,7 +128,11 @@ class TorWindowController(
      *  (1.5.0) — separate from [shields]; see CosmeticCounts. */
     val cosmetic = CosmeticCounts()
 
-    val host = CefHost(EngineConfig.torChild(dirs, socksPort), this)
+    /** To this process's own log only: it is part of the session
+     *  directory and wiped with it (see StartupLog). */
+    val startup = StartupLog(write = ::println)
+
+    val host = CefHost(EngineConfig.torChild(dirs, socksPort), this, startup::mark)
 
     /** Recomposition trigger for engine/store-driven changes. */
     var tabsTick by mutableStateOf(0)
@@ -189,9 +194,9 @@ class TorWindowController(
     fun start() {
         writeStatus(TorChildStatus.STARTING, null)
         // Adopt the parent's hand-off BEFORE the engine starts so
-        // the first browsers are the parent's tabs.
+        // the first browsers are the parent's tabs. (TorChildMain
+        // starts the engine once the window has drawn.)
         syncIn()
-        host.ensureStarted()
         startCommandWatcher()
         startSessionWatcher()
         startSelfGuard()

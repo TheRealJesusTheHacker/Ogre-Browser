@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import me.friwi.jcefmaven.CefAppBuilder
 import net.sentinelsafeguard.browserapp.desktop.DataDirs
+import net.sentinelsafeguard.browserapp.desktop.DefaultBrowserLogic
+import net.sentinelsafeguard.browserapp.desktop.OsKind
+import net.sentinelsafeguard.browserapp.desktop.StartupPhase
 import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import org.cef.CefApp
@@ -197,9 +200,10 @@ data class EngineConfig(
     }
 }
 
-class CefHost(
+open class CefHost(
     private val config: EngineConfig,
     private val events: CefHostEvents,
+    private val onPhase: (StartupPhase) -> Unit = {},
 ) {
 
     enum class EngineState { NOT_STARTED, STARTING, READY, FAILED }
@@ -225,6 +229,7 @@ class CefHost(
 
     @Volatile private var app: CefApp? = null
     @Volatile private var client: CefClient? = null
+    @Volatile private var disposed = false
 
     private val browsers = ConcurrentHashMap<String, CefBrowser>()
 
@@ -290,7 +295,7 @@ class CefHost(
         ConcurrentHashMap<String, ConcurrentHashMap<String, Int>>()
     @Volatile private var cosmeticRouter: CefMessageRouter? = null
 
-    val isReady: Boolean get() = client != null
+    open val isReady: Boolean get() = client != null
 
     companion object {
         /** Bucket tab id for blocked requests whose browser
@@ -302,16 +307,36 @@ class CefHost(
 
     // -- lifecycle -----------------------------------------------------------
 
-    /** Starts the engine: natives extraction on a worker thread
-     *  (first run unpacks ~350 MB), CEF initialization itself on
-     *  the AWT event thread, where JCEF requires it. Idempotent. */
-    fun ensureStarted() {
+    /** Starts the engine. Idempotent. What runs where, and why:
+     *
+     *  - Worker thread: unpacking the natives (first run, ~350 MB)
+     *    and, on Windows, loading them. Loading is plain
+     *    System.load of libcef.dll and friends; no thread rule
+     *    applies to it, and on a slow disk it is most of the wait.
+     *  - Event thread: the two native calls inside JCEF,
+     *    N_PreInitialize and N_Initialize. CEF ties its lifetime
+     *    to the thread that initializes it (CefShutdown must run
+     *    on the same one), and JCEF picks the event thread:
+     *    CefApp itself hops there with invokeAndWait when called
+     *    from elsewhere. N_Initialize cannot be moved, so the
+     *    window does not respond for its duration.
+     *  - Linux keeps the whole build() on the event thread as
+     *    before: there it also runs N_Startup (Xlib threading),
+     *    and moving that has not been tested. */
+    open fun ensureStarted() {
+        if (disposed) return
         if (engineState == EngineState.STARTING || engineState == EngineState.READY) return
         engineState = EngineState.STARTING
         engineError = null
+        onPhase(StartupPhase.ENGINE_START)
         Thread({
             try {
                 val builder = CefAppBuilder()
+                // The engine comes from this package or not at all.
+                // jcefmaven's default is to download a missing
+                // engine from GitHub — over the direct connection,
+                // in the Tor child too.
+                builder.setMirrors(emptyList())
                 builder.setInstallDir(config.jcefDir)
                 builder.addJcefArgs("--no-first-run")
                 // The Tor child's one and only network route:
@@ -327,11 +352,24 @@ class CefHost(
                 settings.log_severity = CefSettings.LogSeverity.LOGSEVERITY_WARNING
                 settings.windowless_rendering_enabled = false
                 builder.install()
+                onPhase(StartupPhase.ENGINE_UNPACKED)
+                if (DefaultBrowserLogic.osKind(System.getProperty("os.name") ?: "") == OsKind.WINDOWS) {
+                    builder.build()
+                }
                 onEdt {
+                    // The window closed while the engine loaded.
+                    if (disposed) return@onEdt
                     try {
                         val built = builder.build()
                         app = built
+                        onPhase(StartupPhase.ENGINE_LOADED)
                         val c = built.createClient()
+                        // createClient reports a refused start only
+                        // here; without this check the tab would
+                        // stay blank under a "ready" engine.
+                        check(CefApp.getState() != CefApp.CefAppState.INITIALIZATION_FAILED) {
+                            "Chromium did not initialize"
+                        }
                         client = c
                         wireHandlers(c)
                         if (config.torChild) {
@@ -345,22 +383,28 @@ class CefHost(
                             torWebRtcGuard.recordEarlyAttempt(attemptTorWebRtcPolicy())
                         }
                         engineState = EngineState.READY
+                        onPhase(StartupPhase.ENGINE_READY)
                         events.onEngineReady()
-                    } catch (e: Exception) {
-                        engineState = EngineState.FAILED
-                        engineError = e.message ?: e.javaClass.simpleName
+                    } catch (t: Throwable) {
+                        engineFailed(t)
                     }
                 }
-            } catch (e: Exception) {
-                onEdt {
-                    engineState = EngineState.FAILED
-                    engineError = e.message ?: e.javaClass.simpleName
-                }
+            } catch (t: Throwable) {
+                // Throwable: a library that does not load is an
+                // UnsatisfiedLinkError, not an Exception.
+                onEdt { engineFailed(t) }
             }
         }, "ogre-engine-start").apply { isDaemon = true; start() }
     }
 
+    private fun engineFailed(t: Throwable) {
+        engineState = EngineState.FAILED
+        engineError = t.message ?: t.javaClass.simpleName
+        onPhase(StartupPhase.ENGINE_FAILED)
+    }
+
     fun disposeAll() {
+        disposed = true
         cosmeticNonces.clear()
         cosmeticFrameCounts.clear()
         runCatching { cosmeticRouter?.dispose() }
@@ -400,7 +444,7 @@ class CefHost(
      *    and loads NOTHING. Never a global-context fallback.
      *  - TOR CHILD process: TOR tabs only, on the process-global
      *    (proxy-pinned) context; any other kind is refused. */
-    fun createBrowser(tabId: String, kind: TabKind, url: String): CefBrowser? {
+    open fun createBrowser(tabId: String, kind: TabKind, url: String): CefBrowser? {
         val c = client ?: return null
         if (config.torChild) {
             if (kind != TabKind.TOR) return null
@@ -453,7 +497,7 @@ class CefHost(
 
     fun browserFor(tabId: String): CefBrowser? = browsers[tabId]
 
-    fun hasBrowser(tabId: String): Boolean = browsers.containsKey(tabId)
+    open fun hasBrowser(tabId: String): Boolean = browsers.containsKey(tabId)
 
     /** Attaches the tab's browser component to [panel] (EDT). */
     fun attach(tabId: String, panel: JPanel) {

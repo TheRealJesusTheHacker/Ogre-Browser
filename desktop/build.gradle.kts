@@ -1,6 +1,9 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.net.URI
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipFile
+import org.jetbrains.compose.desktop.application.tasks.AbstractJvmToolOperationTask
 
 plugins {
     kotlin("jvm") version "2.0.20"
@@ -240,6 +243,94 @@ val verifyTorPayload = tasks.register("verifyTorPayload") {
 
 tasks.named("processResources") { dependsOn(verifyTorPayload) }
 
+// --- Engine payload gate ----------------------------------------------------
+// The same defect class, second instance: through 1.6.1 the
+// dependency below named the LINUX Chromium natives on every
+// host, so the Windows package carried 152 MB it could not use
+// and jcefmaven fetched the real engine from GitHub at first run
+// (the Tor window did so again for every Tor session, over the
+// direct connection). The natives now follow the build host, and
+// this gate opens the jar that would ship and proves it: exactly
+// one natives jar, holding this platform's archive, whose native
+// library carries this platform's magic bytes.
+val jcefPlatform = if (torIsWindows) "windows-amd64" else "linux-amd64"
+
+fun checkEnginePayload(jars: Collection<File>, where: String) {
+    val natives = jars.filter { it.name.startsWith("jcef-natives-") }
+    check(natives.size == 1 && natives.single().name.startsWith("jcef-natives-$jcefPlatform-")) {
+        "$where must carry the $jcefPlatform engine and no other, found: ${natives.map { it.name }}"
+    }
+    val library = if (torIsWindows) "jcef.dll" else "libjcef.so"
+    val magic = if (torIsWindows) listOf(0x4D, 0x5A) else listOf(0x7F, 0x45, 0x4C, 0x46)
+    ZipFile(natives.single()).use { zip ->
+        val archive = zip.getEntry("jcef-natives-$jcefPlatform-$jcefVersion.tar.gz")
+        check(archive != null) { "$where: no $jcefPlatform engine archive for $jcefVersion in ${natives.single().name}" }
+        val tar = GZIPInputStream(zip.getInputStream(archive), 1 shl 16)
+        val header = ByteArray(512)
+        while (true) {
+            check(tar.readNBytes(header, 0, 512) == 512) { "$where: $library missing from the engine archive" }
+            val name = String(header, 0, 100).substringBefore('\u0000')
+            val size = String(header, 124, 12).trim('\u0000', ' ').ifEmpty { "0" }.toLong(8)
+            if (name.substringAfterLast('/') == library) {
+                val head = tar.readNBytes(magic.size).map { it.toInt() and 0xFF }
+                check(head == magic) { "$where: $library is not a $jcefPlatform binary" }
+                break
+            }
+            tar.skipNBytes((size + 511) / 512 * 512)
+        }
+    }
+}
+
+val verifyEnginePayload = tasks.register("verifyEnginePayload") {
+    val classpath = configurations.named("runtimeClasspath")
+    inputs.files(classpath)
+    val stamp = layout.buildDirectory.file("enginePayload.ok")
+    outputs.file(stamp)
+    doLast {
+        checkEnginePayload(classpath.get().files, "The runtime class path")
+        stamp.get().asFile.writeText(jcefPlatform)
+    }
+}
+
+tasks.named("processResources") { dependsOn(verifyEnginePayload) }
+
+// --- JVM class archive (Windows) ---------------------------------------------
+// The JDK ships a class data archive that lets the JVM map its own
+// classes ready-made. jlink (JDK 17) leaves it out of the runtime
+// it builds, so the installed app parsed every one of them from
+// the runtime image at every start. One JVM call on the finished
+// runtime puts it back (11 MB). The jlinked runtime has no java
+// launcher, so the build JDK's is lent to it for that one call.
+tasks.withType<AbstractJvmToolOperationTask>().configureEach {
+    if (torIsWindows && name == "createRuntimeImage") {
+        doLast {
+            val image = destinationDir.get().asFile
+            val lent = File(image, "bin/java.exe")
+            val keep = lent.exists()
+            if (!keep) File(javaHome.get(), "bin/java.exe").copyTo(lent)
+            try {
+                val dump = ProcessBuilder(lent.path, "-Xshare:dump").redirectErrorStream(true).start()
+                val output = dump.inputStream.bufferedReader().readText()
+                check(dump.waitFor() == 0 && File(image, "bin/server/classes.jsa").isFile) {
+                    "class data archive was not created: $output"
+                }
+            } finally {
+                if (!keep) lent.delete()
+            }
+        }
+    }
+}
+
+// And once more on the finished application image, which is what
+// the installers wrap (ProGuard rewrites every jar in between).
+tasks.withType<AbstractJvmToolOperationTask>().configureEach {
+    if (name == "createDistributable" || name == "createReleaseDistributable") {
+        doLast {
+            checkEnginePayload(destinationDir.get().asFile.walk().filter { it.extension == "jar" }.toList(), name)
+        }
+    }
+}
+
 // --- Generated string tables ------------------------------------------------
 // The desktop chrome reads the SAME EN/ES copy as the phone: the
 // tables are parsed from app/src/main/res/values{,-es}/strings.xml
@@ -355,10 +446,12 @@ dependencies {
     // The desktop engine: Chromium Embedded Framework via JCEF.
     // jcefmaven's builder extracts the natives from the classpath
     // bundle below into the per-user install dir at first run —
-    // no runtime download. CEF is BSD-licensed; JCEF is BSD-style;
+    // no runtime download (CefHost removes jcefmaven's download
+    // mirrors, and verifyEnginePayload proves the bundle is the
+    // build host's own). CEF is BSD-licensed; JCEF is BSD-style;
     // jcefmaven is Apache-2.0.
     implementation("me.friwi:jcefmaven:152.0.6")
-    runtimeOnly("me.friwi:jcef-natives-linux-amd64:$jcefVersion")
+    runtimeOnly("me.friwi:jcef-natives-$jcefPlatform:$jcefVersion")
     testImplementation("junit:junit:4.13.2")
 }
 
