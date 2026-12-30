@@ -521,8 +521,7 @@ class BrowserController(
         }
         if (host.hasBrowser(tab.id)) {
             val url = urlOverride ?: tab.url
-            val browser = host.browserFor(tab.id)!!
-            if (url.isNotBlank() && browser.url != url) browser.loadURL(url)
+            if (url.isNotBlank()) host.navigate(tab.id, url)
             return
         }
         val url = urlOverride ?: tab.url

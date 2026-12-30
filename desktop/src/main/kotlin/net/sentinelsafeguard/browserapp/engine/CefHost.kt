@@ -282,6 +282,47 @@ open class CefHost(
 
     private val downloadCallbacks = ConcurrentHashMap<Int, CefDownloadItemCallback>()
 
+    /** Browsers asked for and not yet created by Chromium. */
+    private val creating = ConcurrentHashMap<CefBrowser, CreationGuard>()
+
+    /** Every browser is made here, so each is guarded against
+     *  JCEF creating it more than once (see CreationGuard). */
+    private fun newBrowser(c: CefClient, url: String, context: CefRequestContext?): CefBrowser? {
+        val browser = if (context == null) {
+            c.createBrowser(url, false, false)
+        } else {
+            c.createBrowser(url, false, false, context)
+        } ?: return null
+        CreationGuard.install(browser)?.let { creating[browser] = it }
+        return browser
+    }
+
+    /** Closes [browser]. One that Chromium is still creating is
+     *  closed when it arrives (onAfterCreated): JCEF takes close()
+     *  only once, and before that it would reach nothing. */
+    private fun close(browser: CefBrowser) {
+        val guard = creating[browser]
+        if (guard != null) {
+            guard.cancelled = true
+            if (guard.asked && creating.containsKey(browser)) return
+            creating.remove(browser)
+        }
+        runCatching { browser.close(true) }
+    }
+
+    /** Loads [url] in the tab's existing browser — or, when that
+     *  is still being created, as soon as it is: JCEF drops a
+     *  loadURL that comes earlier. */
+    fun navigate(tabId: String, url: String) {
+        val browser = browsers[tabId] ?: return
+        val guard = creating[browser]
+        if (guard != null) {
+            guard.nextUrl = url
+            if (creating.containsKey(browser)) return
+        }
+        if (browser.url != url) browser.loadURL(url)
+    }
+
     // -- cosmetic filtering (1.5.0) ------------------------------------------
     // Per-tab injection nonce: minted fresh at every main-frame
     // load start, carried by the injected engine script, and
@@ -410,13 +451,13 @@ open class CefHost(
         runCatching { cosmeticRouter?.dispose() }
         cosmeticRouter = null
         for ((tabId, browser) in browsers.toMap()) {
-            runCatching { browser.close(true) }
+            close(browser)
             browsers.remove(tabId)
             browserTabs.remove(browser)
             runCatching { browser.identifier }.getOrNull()
                 ?.let { browserTabsById.remove(it) }
         }
-        runCatching { bootstrapBrowser?.close(true) }
+        bootstrapBrowser?.let { close(it) }
         bootstrapBrowser = null
         bootstrapFrame?.let { runCatching { it.dispose() } }
         bootstrapFrame = null
@@ -481,11 +522,7 @@ open class CefHost(
         c: CefClient, tabId: String, kind: TabKind, url: String,
         context: CefRequestContext?,
     ): CefBrowser? {
-        val browser = if (context == null) {
-            c.createBrowser(url, false, false)
-        } else {
-            c.createBrowser(url, false, false, context)
-        } ?: return null
+        val browser = newBrowser(c, url, context) ?: return null
         browsers[tabId] = browser
         browserTabs[browser] = tabId
         tabKinds[tabId] = kind
@@ -527,7 +564,7 @@ open class CefHost(
         runCatching { browser.identifier }.getOrNull()
             ?.let { browserTabsById.remove(it) }
         tabKinds.remove(tabId)
-        runCatching { browser.close(true) }
+        close(browser)
         privateContexts.remove(tabId)?.let { runCatching { it.dispose() } }
         tabPanels.remove(tabId)
         noteBrowserSetChanged()
@@ -651,7 +688,7 @@ open class CefHost(
         // about:blank on the global context and is disposed the
         // moment the drain runs; it never navigates anywhere.
         try {
-            val browser = c.createBrowser("about:blank", false, false) ?: return
+            val browser = newBrowser(c, "about:blank", null) ?: return
             bootstrapBrowser = browser
             val component = browser.uiComponent
             if (component != null) {
@@ -686,7 +723,7 @@ open class CefHost(
             val boot = bootstrapBrowser
             if (boot != null) {
                 bootstrapBrowser = null
-                runCatching { boot.close(true) }
+                close(boot)
                 bootstrapFrame?.let { runCatching { it.dispose() } }
                 bootstrapFrame = null
             }
@@ -766,7 +803,7 @@ open class CefHost(
             val frame = bootstrapFrame
             bootstrapFrame = null
             SwingUtilities.invokeLater {
-                runCatching { boot.close(true) }
+                close(boot)
                 frame?.let { runCatching { it.dispose() } }
             }
         }
@@ -1197,8 +1234,16 @@ open class CefHost(
             // Pending private contexts are created HERE (see the
             // class header), and the Tor child pins its WebRTC
             // scalar preference here for the same reason.
+            val guard = creating.remove(browser)
+            guard?.created = true
             drainPrivateContexts()
             applyTorChildWebRtcPolicy()
+            if (guard?.cancelled == true) {
+                // Its tab was closed while Chromium was at work.
+                onEdt { runCatching { browser.close(true) } }
+                return
+            }
+            guard?.nextUrl?.let { url -> onEdt { browser.loadURL(url) } }
             // The CEF identifier exists only from here on; record
             // it as the fallback identity for tabIdFor.
             val tabId = browserTabs[browser] ?: return
