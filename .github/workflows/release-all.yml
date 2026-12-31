@@ -183,6 +183,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # The same suite as on Linux: stores, single instance, paths and
+      # the bundled engine behave differently here, and a store bug
+      # shipped unseen while only Linux ran it.
+      - name: Unit tests
+        shell: pwsh
+        working-directory: desktop
+        run: .\gradlew.bat test --stacktrace
       - name: Build .exe
         shell: pwsh
         working-directory: desktop
