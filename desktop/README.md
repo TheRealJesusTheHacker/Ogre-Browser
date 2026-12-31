@@ -257,7 +257,7 @@ against the Tor Project's published sum.
 ./gradlew packageExe     # Windows only (see below)
 ```
 
-## Start and memory (after 1.6.1)
+## Start and memory (1.6.2)
 
 - **The window comes first.** Home is drawn, then the engine
   starts; a page asked for earlier shows "Starting the browsing

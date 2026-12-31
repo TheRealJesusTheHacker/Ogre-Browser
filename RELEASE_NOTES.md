@@ -1,20 +1,29 @@
-## Ogre Browser Desktop 1.6.1: a real default browser
+## Ogre Browser Desktop 1.6.2: pages that load, and a faster start
 
-Same Emerald Depth look, same Ogre logo and app icon. Android stays at 1.4.0, and its APK is included here unchanged so the latest release has every download.
+Same look. The engine stays Chromium 152. Android stays at version 1.4.0.
 
 ### Downloads
-- **Ogre-Browser-Desktop-1.6.1.exe**: Windows installer
-- **Ogre-Browser-Desktop-1.6.1.deb**: Debian/Ubuntu (`sudo apt install ./Ogre-Browser-Desktop-1.6.1.deb`)
-- **Ogre-Browser-1.4.0.apk**: Android (8.0+), unchanged from the 1.4.0 release
+- **Ogre-Browser-Desktop-1.6.2.exe**: Windows installer
+- **Ogre-Browser-Desktop-1.6.2.deb**: Debian/Ubuntu (`sudo apt install ./Ogre-Browser-Desktop-1.6.2.deb`)
+- **Ogre-Browser-1.4.0.apk**: Android (8.0+)
 
-### Desktop
-- **"Set as default browser" now works.** Before, neither installer told your computer that Ogre is a web browser, so Windows never listed Ogre in Default Apps and Linux had no link handler to switch to. Now Ogre registers itself as a browser for your user account when it starts. It needs no admin rights.
-  - **Windows:** the button opens Default Apps directly on Ogre's page. Choose **Set default** to finish. Windows always asks you to confirm this yourself.
-  - **Linux:** one click sets it and checks that it worked. The app menu shows a single Ogre entry.
-- **Links from other apps open in your Ogre window.** Clicking a link in email, chat or a document opens it as a new tab in the window you already have and brings that window to the front. Before, every click started a second copy of the browser on the same profile.
+### Fixed
+- **Blank tabs.** A page could stay white with its address as the title, because the ad-hiding script sometimes ran before the page existed.
+- **Blank Tor tabs.** When several Tor tabs opened together, only the first one loaded.
+- **Private tabs that wrongly said isolation failed**, after another private tab was closed quickly or opened about 15 seconds earlier.
+- **Saving on Windows.** History, favorites, settings and the tab session kept their first save and refused the later ones.
+- **Tor session cleanup.** After a crashed Tor window its session folder could stay on disk until the next start. The wipe now keeps trying for a few seconds.
+- **Hard to read text** in Settings, History, Favorites, Shields and About.
 
-### Still included
-Everything from the 1.4.0 / 1.6.0 polish release: the window fits your screen, visible back and forward arrows, persistent tabs with lazy restore, uBlock Origin pinned lists, Tor tabs that fail closed, and private tabs that write nothing.
+### Privacy
+- Chromium's page preloading is off everywhere. A page could use it to reach a blocked site.
+- In private tabs, requests from service workers and shared workers now go through the blocker.
+- **Known limits:** WebSocket connections are not judged by the blocker in any tab, and service worker and shared worker requests are judged in private tabs only.
+
+### Start and memory
+- The window appears first and the engine starts behind it. Links clicked while it starts are kept.
+- The Windows installer now carries its own engine and downloads nothing at first start. The very first start unpacks it once, which can take up to a minute on a slow PC.
+- The filter lists use about a quarter of the memory they did.
 
 ### Signing (Android)
 Signed with the Ogre Browser release key
