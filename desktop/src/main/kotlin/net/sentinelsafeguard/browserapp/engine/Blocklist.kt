@@ -25,20 +25,19 @@ object Blocklist {
      *  categories have their own ids in FilterRules. */
     const val CATEGORY_DOMAIN = 1
 
-    private val domains: Set<String> by lazy { load() }
+    /** The names stay bytes (see HostTable): as strings the set
+     *  held 400,000 objects. */
+    private val domains: HostTable by lazy { load() }
 
     val size: Int get() = domains.size
 
-    private fun load(): Set<String> {
-        val stream = Blocklist::class.java.getResourceAsStream("/blocklist/domains.txt")
-            ?: return emptySet()
-        val out = HashSet<String>(110_000)
-        stream.bufferedReader().useLines { lines ->
-            for (line in lines) {
-                val s = line.trim()
-                if (s.isEmpty() || s.startsWith("#")) continue
-                out += s
-            }
+    private fun load(): HostTable {
+        // Generated file: one lower-case name per line, no
+        // duplicates (pinned by CompactListsTest).
+        val bytes = HostTable.resource("/blocklist/domains.txt")
+        val out = HostTable(bytes, 100_000)
+        HostTable.forEachLine(bytes) { from, to ->
+            if (to > from && bytes[from] != '#'.code.toByte()) out.add(from, to)
         }
         return out
     }
@@ -47,13 +46,9 @@ object Blocklist {
      *  the same subdomain semantics as the source rules (a rule
      *  for example.com covers ads.example.com). */
     fun isBlocked(host: String): Boolean {
-        var h = host.trim().lowercase().trimEnd('.')
+        val h = host.trim().lowercase().trimEnd('.').toByteArray()
         if (h.isEmpty()) return false
-        while (true) {
-            if (domains.contains(h)) return true
-            val dot = h.indexOf('.')
-            if (dot < 0) return false
-            h = h.substring(dot + 1)
-        }
+        HostTable.forEachParent(h) { if (domains.contains(h, it)) return true }
+        return false
     }
 }

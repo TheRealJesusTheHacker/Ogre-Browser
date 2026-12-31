@@ -61,6 +61,22 @@ object TorSessionWipe {
 
     /** The parent's wipe: the whole directory contents. Only
      *  ever called once the child is dead (after its status has
-     *  been read, or after an ordered exit completed). */
-    fun wipeAll(dir: File) = wipeContents(dir)
+     *  been read, or after an ordered exit completed).
+     *
+     *  A child that crashed or had to be killed leaves engine
+     *  helpers behind for a moment, and Windows refuses to
+     *  delete what they still hold open. One pass then left the
+     *  Tor engine profile on disk until the next start, so this
+     *  keeps trying while anything remains, up to [WAIT_MS]. */
+    fun wipeAll(dir: File) {
+        val deadline = System.nanoTime() + WAIT_MS * 1_000_000
+        while (true) {
+            wipeContents(dir)
+            val left = runCatching { dir.list() }.getOrNull()
+            if (left.isNullOrEmpty() || System.nanoTime() > deadline) return
+            Thread.sleep(100)
+        }
+    }
+
+    private const val WAIT_MS = 5_000L
 }

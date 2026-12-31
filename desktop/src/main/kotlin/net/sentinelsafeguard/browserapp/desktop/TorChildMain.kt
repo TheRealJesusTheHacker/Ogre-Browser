@@ -82,6 +82,7 @@ object TorChildMain {
             socksPort = port!!,
         )
         controller.start()
+        controller.startup.mark(StartupPhase.CONTROLLER)
         application {
             val windowState = rememberFittedWindowState(1180f, 820f)
             Window(
@@ -91,7 +92,14 @@ object TorChildMain {
                 icon = windowIcon(),
             ) {
                 controller.frameProvider = { window }
-                net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme {
+                // Window first, engine second, as in the main
+                // window. The proxy was verified above and the
+                // engine is still created pinned to it.
+                AfterFirstFrame {
+                    controller.startup.mark(StartupPhase.FIRST_FRAME)
+                    controller.host.ensureStarted()
+                }
+                net.sentinelsafeguard.browserapp.ui.DesktopTheme {
                     TorBrowserWindow(controller)
                 }
             }

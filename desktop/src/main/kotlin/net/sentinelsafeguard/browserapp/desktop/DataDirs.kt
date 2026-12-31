@@ -54,7 +54,10 @@ class DataDirs private constructor(val root: File) {
     /** CEF's log file (warning level; the engine's own diagnostics). */
     val cefLog: File = File(root, "cef.log")
 
-    val downloadsDir: File = resolveDownloadsDir()
+    /** Asked for on first use: finding it runs xdg-user-dir, and
+     *  the search for that program (absent on Windows) read the
+     *  whole PATH from disk at every start. */
+    val downloadsDir: File by lazy { resolveDownloadsDir() }
 
     init {
         storesDir.mkdirs()

@@ -71,7 +71,13 @@ data class AuthRequest(
     val callback: CefAuthCallback,
 )
 
-class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Events {
+class BrowserController(
+    val dirs: DataDirs,
+    startup: StartupLog? = null,
+    engine: (CefHostEvents) -> CefHost = { events ->
+        CefHost(EngineConfig.main(dirs), events) { startup?.mark(it) }
+    },
+) : CefHostEvents, TorProcessHost.Events {
 
     // -- shared stores (the Android app's own classes) ------------------------
     /** Folder-model convergence (1.2.0, Slice 0): folds any
@@ -109,7 +115,7 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
      *  persisted projection (id/kind/url/title/selected) writes. */
     private var lastPersistedSessionJson: String? = null
 
-    val host = CefHost(EngineConfig.main(dirs), this)
+    val host = engine(this)
     val tor = DesktopTorManager(dirs) { onTorTransportLost() }
 
     /** The Tor child process (Desktop 1.0.3's second-process Tor
@@ -161,6 +167,21 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
      *  this process's engine. */
     private var pendingOnionUrl: String? = null
     private val pendingLoads = mutableMapOf<String, String>()
+    private var windowShown = false
+
+    /** The window has drawn: the engine may start now. */
+    fun onWindowShown() {
+        windowShown = true
+        host.ensureStarted()
+    }
+
+    /** A page is waiting for the engine. Before the window has
+     *  drawn, the wait is all there is to do — [onWindowShown]
+     *  starts the engine, and [onEngineReady] loads the page. */
+    private fun loadWhenReady(tabId: String, url: String) {
+        pendingLoads[tabId] = url
+        if (windowShown) host.ensureStarted()
+    }
 
     init {
         // Consume a clear-data cache wipe before the engine can
@@ -463,8 +484,7 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
             return
         }
         if (!host.isReady) {
-            pendingLoads[tab.id] = url
-            host.ensureStarted()
+            loadWhenReady(tab.id, url)
             return
         }
         ensureBrowser(tab, url)
@@ -501,15 +521,13 @@ class BrowserController(val dirs: DataDirs) : CefHostEvents, TorProcessHost.Even
         }
         if (host.hasBrowser(tab.id)) {
             val url = urlOverride ?: tab.url
-            val browser = host.browserFor(tab.id)!!
-            if (url.isNotBlank() && browser.url != url) browser.loadURL(url)
+            if (url.isNotBlank()) host.navigate(tab.id, url)
             return
         }
         val url = urlOverride ?: tab.url
         if (url.isBlank()) return
         if (!host.isReady) {
-            pendingLoads[tab.id] = url
-            host.ensureStarted()
+            loadWhenReady(tab.id, url)
             return
         }
         host.createBrowser(tab.id, tab.kind, url)

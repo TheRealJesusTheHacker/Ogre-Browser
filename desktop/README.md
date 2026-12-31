@@ -17,7 +17,7 @@ verified with `javap` on the real jars, not from documentation):
 
 | Candidate | Verdict | Evidence |
 |---|---|---|
-| **JCEF / Chromium** (`me.friwi:jcefmaven` 152.0.6 → CEF 152.0.6, Chromium 152.0.7977.83) | **CHOSEN** | `CefResourceRequestHandler.onBeforeResourceLoad` returning true cancels the load (real request blocking with counts); `CefRequestHandler` covers HTTPS upgrade hooks, HTTP auth, and certificate errors (refused, never bypassed); `CefRequestContext.createContext` from CEF UI-thread callbacks gives Private tabs real isolated in-memory contexts; Tor runs in a second process pinned by the `--proxy-server` command-line switch (see the 1.0.3 notes — the binding's dictionary preferences, which an in-process Tor context would need, are unimplementable, proven at the native level); natives ship in a hash-pinned classpath jar (152 MB) extracted locally at first run — no runtime download. |
+| **JCEF / Chromium** (`me.friwi:jcefmaven` 152.0.6 → CEF 152.0.6, Chromium 152.0.7977.83) | **CHOSEN** | `CefResourceRequestHandler.onBeforeResourceLoad` returning true cancels the load (real request blocking with counts); `CefRequestHandler` covers HTTPS upgrade hooks, HTTP auth, and certificate errors (refused, never bypassed); `CefRequestContext.createContext` from CEF UI-thread callbacks gives Private tabs real isolated in-memory contexts; Tor runs in a second process pinned by the `--proxy-server` command-line switch (see the 1.0.3 notes — the binding's dictionary preferences, which an in-process Tor context would need, are unimplementable, proven at the native level); natives ship in a hash-pinned classpath jar (152–171 MB, the one for the package's own OS) extracted locally at first run — no runtime download. (Through 1.6.1 this was untrue on Windows; see "Start and memory".) |
 | SWT over WebKitGTK / WebView2 | Rejected | The rendering library is a system package, not bundled (WebKitGTK absent on the target); SWT exposes no subresource-cancellation API (no real blocking or counts) and no per-context proxy (no fail-closed Tor). |
 | JavaFX WebKit | Rejected | Years-stale WebKit; no request-interception hooks at all — blocking, per-context proxying, and cookie control are all impossible. |
 | GeckoView on desktop | Impossible | No desktop target exists. |
@@ -246,7 +246,7 @@ Standalone Gradle build (Gradle 8.9, Kotlin 2.0.20, CMP 1.7.3,
 JDK 17) in this `desktop/` directory — the Android build is a
 separate build and is untouched by it. Dependencies are
 hash-pinned in `desktop/gradle/verification-metadata.xml`
-(136 components, generated from the resolved graph and then
+(158 components, generated from the resolved graph and then
 enforced). The Tor bundle enters only through a sha256 check
 against the Tor Project's published sum.
 
@@ -256,6 +256,53 @@ against the Tor Project's published sum.
 ./gradlew packageDeb     # build/compose/binaries/main/deb/
 ./gradlew packageExe     # Windows only (see below)
 ```
+
+## Start and memory (1.6.2)
+
+- **The window comes first.** Home is drawn, then the engine
+  starts; a page asked for earlier shows "Starting the browsing
+  engine" and loads when it is up. Each phase is written to
+  `instance.log` as a name and milliseconds, never an address.
+  The Tor window starts the same way and logs to its own session
+  directory, which is wiped. Background threads load and verify
+  the classes Home needs ahead of the drawing thread
+  (`StartupPreload.kt`).
+- **The Windows package carries the Windows engine.** Through
+  1.6.1 it carried the Linux one and fetched its own from GitHub
+  at first run. The natives now follow the build host, the
+  `verifyEnginePayload` gate opens the jar and the finished
+  application image to prove it, and the download route is
+  removed from the app.
+- **One Chromium browser per tab** (`CreationGuard.kt`). JCEF
+  repeated its create request every 100 ms until Chromium
+  answered; on a busy disk that left extra hidden copies of the
+  page running.
+- **The filter lists stay bytes** (`HostTable.kt`,
+  `FilterRules.kt`): the same rules and decisions, checked
+  against the previous engine, in about a quarter of the memory.
+- **On Windows** the package sets a 512 MB Java heap limit,
+  smaller collector tables, and turns off Java2D's own Direct3D
+  device and window copy, which draw nothing visible here.
+- **Stores replace their file on Windows.** Through 1.6.1
+  history, favorites, settings and the tab session kept their
+  first write there and refused every later one.
+
+- **Tabs opened together all load.** In the Tor window every tab
+  but one stayed blank when several were restored, and a private
+  tab could report failed isolation because of another one that
+  was closed quickly or opened 15 seconds earlier.
+- **Chromium's page preloading is off**, in every tab and in the
+  Tor window. A page could use it to reach a listed host past the
+  handlers that decide requests.
+
+Known limit: two kinds of request do not pass those handlers.
+WebSocket connections are not judged in any tab, and what a
+service worker or shared worker asks for is judged in private
+tabs only.
+
+Known limit: Chromium is not told when a tab is in the
+background. JCEF's call for it does nothing on Windows and
+Linux, so background pages keep running at full speed.
 
 ## 1.5.0 — Blocking depth II (Parity Release D)
 
@@ -546,7 +593,8 @@ fail-closed rule weakened:
   with folders preserved.
 - **Default browser:** Settings shows the real status and a
   "Set as default browser" action. Since 1.6.1 the installed app
-  registers itself as a browser per user at every launch
+  registers itself as a browser per user at every launch, once
+  the window is up
   (`OsRegistration.kt`, no admin rights): on Windows the
   `OgreBrowserHTML` ProgId, `StartMenuInternet\Ogre Browser`
   Capabilities (http/https) and `RegisteredApplications`; on
@@ -560,7 +608,10 @@ fail-closed rule weakened:
 - **One Ogre at a time:** a second launch (a link clicked in
   another app) hands its http(s) links to the running window
   over an authenticated loopback socket and exits, so two
-  engines never share one profile (`SingleInstance.kt`).
+  engines never share one profile (`SingleInstance.kt`). The
+  first launch accepts hand-offs before its window exists and
+  keeps them until it does; if a running Ogre does not answer
+  for 30 seconds, the second launch says so and exits.
 - Shared-source note: the desktop build also lists the Android
   crew's 1.1.0 shared files (`data/FavoritesImport.kt`,
   `FavoritesImportTest.kt`) in its shared source/test lists;

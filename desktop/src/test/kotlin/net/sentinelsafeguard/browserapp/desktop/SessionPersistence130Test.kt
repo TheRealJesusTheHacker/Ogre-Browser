@@ -39,7 +39,8 @@ class SessionPersistence130Test {
             "none of ${candidates.toList()} found from ${File("").absolutePath}",
             path != null,
         )
-        return path!!.readText()
+        // A Windows checkout may carry CRLF; the pins are written with LF.
+        return path!!.readText().replace("\r\n", "\n")
     }
 
     private fun mainSource(rel: String): String = source(

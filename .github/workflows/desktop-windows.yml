@@ -46,6 +46,11 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      - name: Unit tests
+        shell: pwsh
+        working-directory: desktop
+        run: .\gradlew.bat test --stacktrace
+
       - name: Build the Windows EXE installer (Compose Desktop)
         shell: pwsh
         working-directory: desktop
