@@ -114,6 +114,22 @@ class FastStartTest {
         assertTrue(waiting.get(10, TimeUnit.SECONDS))
     }
 
+    @Test
+    fun aStuckOgreIsReportedAndNeverDoubled() {
+        val stuck = SingleInstance(root)
+        assertTrue(stuck.enter(emptyList())) // holds the profile, never listens
+        var told = 0
+        assertFalse(SingleInstance(root).enter(emptyList(), waitMs = 300) { told++ })
+        assertEquals(1, told)
+        // An Ogre that answers needs no message.
+        stuck.listen { }
+        assertFalse(SingleInstance(root).enter(emptyList(), waitMs = 300) { told++ })
+        assertEquals(1, told)
+        val texts = listOf(DesktopCopy.EN, DesktopCopy.ES).map { it["dt_not_responding"].orEmpty() }
+        assertTrue(texts.all { it.startsWith("Ogre Browser") })
+        assertEquals(2, texts.toSet().size)
+    }
+
     // -- the engine waits for the window, pages wait for the engine -----
 
     private class FakeEngine(events: CefHostEvents, dirs: DataDirs) :

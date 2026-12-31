@@ -13,7 +13,9 @@ import net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme
 import org.jetbrains.skia.Image as SkiaImage
 import java.awt.Frame
 import kotlin.system.exitProcess
+import javax.swing.JOptionPane
 import javax.swing.SwingUtilities
+import javax.swing.UIManager
 
 // ---------------------------------------------------------------------------
 // Ogre Browser for desktop — entry point. Data lives under the
@@ -43,7 +45,25 @@ internal fun windowIcon(): BitmapPainter? = runCatching {
     BitmapPainter(bitmap)
 }.getOrNull()
 
+/** Another Ogre holds the profile and does not answer. Plain Swing:
+ *  this process shows one message and ends, so it starts neither
+ *  Compose nor the engine for it. */
+private fun showNotResponding() {
+    runCatching {
+        SwingUtilities.invokeAndWait {
+            runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+            val pane = JOptionPane(Strings.get("dt_not_responding"), JOptionPane.INFORMATION_MESSAGE)
+            pane.createDialog(Strings.get("home_title")).apply {
+                isAlwaysOnTop = true
+                isVisible = true // modal: returns when it is closed
+                dispose()
+            }
+        }
+    }
+}
+
 fun main(args: Array<String>) {
+    StartupPreload.start()
     // Tor child process dispatch (Desktop 1.0.3): a launch
     // carrying the child flag IS the Tor window process — its
     // own engine, its own profile, the daemon's SOCKS pin. It
@@ -61,7 +81,7 @@ fun main(args: Array<String>) {
     val instance = SingleInstance(dirs.root)
     val startup = StartupLog(write = instance::log)
     startup.mark(StartupPhase.MAIN)
-    if (!instance.enter(launchLinks)) exitProcess(0)
+    if (!instance.enter(launchLinks, onNoAnswer = ::showNotResponding)) exitProcess(0)
     // This process owns the profile: take hand-offs from now on,
     // window or not, so a click during startup is never lost.
     val handOffs = LaunchQueue()

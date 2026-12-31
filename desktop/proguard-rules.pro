@@ -80,3 +80,7 @@
 -keepclasseswithmembernames class * {
     native <methods>;
 }
+
+# The class names StartupPreload reads ahead: rewritten along with
+# the classes, should a release build ever rename them.
+-adaptresourcefilecontents startup-classes.txt

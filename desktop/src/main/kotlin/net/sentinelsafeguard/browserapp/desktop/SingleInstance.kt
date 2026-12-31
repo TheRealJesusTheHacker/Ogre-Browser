@@ -85,9 +85,11 @@ class SingleInstance(private val dir: File) {
      *  launches in CI (both logged role=PRIMARY). When the lock is
      *  taken but nobody answers, the owner is either still opening
      *  its socket or on its way out, so this waits for whichever
-     *  comes first: an answer, or the profile becoming free. It
-     *  never starts a second engine on a profile in use. */
-    fun enter(links: List<String>, waitMs: Long = 30_000): Boolean {
+     *  comes first: an answer, or the profile becoming free. When
+     *  neither comes, the running Ogre is stuck: [onNoAnswer]
+     *  tells the user, and this process still goes — it never
+     *  starts a second engine on a profile in use. */
+    fun enter(links: List<String>, waitMs: Long = 30_000, onNoAnswer: () -> Unit = {}): Boolean {
         if (forward(links, attempts = 1)) {
             log("forwarded=true (live instance)")
             return false
@@ -115,6 +117,7 @@ class SingleInstance(private val dir: File) {
             }
         }
         log("forwarded=false")
+        onNoAnswer()
         return false
     }
 
