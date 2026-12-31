@@ -94,7 +94,11 @@ class TorSecondProcessTest {
             classPath = "/app/classes:/app/libs.jar",
             childArgs = listOf(TorChildArgs.CHILD_FLAG),
         )
-        assertTrue(cmd[0].endsWith("java"))
+        // The child is started by the OS that runs this: java.exe on
+        // Windows, java elsewhere, inside the given Java home.
+        val windows = System.getProperty("os.name").lowercase().contains("win")
+        assertEquals(if (windows) "java.exe" else "java", java.io.File(cmd[0]).name)
+        assertEquals(java.io.File("/usr/lib/jvm/bin").absolutePath, java.io.File(cmd[0]).parent)
         assertEquals("-cp", cmd[1])
         assertEquals("/app/classes:/app/libs.jar", cmd[2])
         assertEquals(TorLaunchCommand.MAIN_CLASS, cmd[3])
