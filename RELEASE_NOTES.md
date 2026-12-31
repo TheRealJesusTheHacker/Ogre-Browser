@@ -5,7 +5,7 @@ Same look. The engine stays Chromium 152. Android stays at version 1.4.0.
 ### Downloads
 - **Ogre-Browser-Desktop-1.6.2.exe**: Windows installer
 - **Ogre-Browser-Desktop-1.6.2.deb**: Debian/Ubuntu (`sudo apt install ./Ogre-Browser-Desktop-1.6.2.deb`)
-- **Ogre-Browser-1.4.0.apk**: Android (8.0+)
+- **Ogre-Browser-1.4.0.apk**: Android (8.0+), the same file as in the 1.4.0 release
 
 ### Fixed
 - **Blank tabs.** A page could stay white with its address as the title, because the ad-hiding script sometimes ran before the page existed.

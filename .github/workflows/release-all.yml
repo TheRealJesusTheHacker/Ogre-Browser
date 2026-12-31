@@ -51,6 +51,7 @@ jobs:
       publish: ${{ steps.plan.outputs.publish }}
       tag: ${{ steps.plan.outputs.tag }}
       title: ${{ steps.plan.outputs.title }}
+      have_apk: ${{ steps.plan.outputs.have_apk }}
     steps:
       - uses: actions/checkout@v5
       - id: plan
@@ -90,6 +91,7 @@ jobs:
           {
             echo "build=$BUILD"; echo "publish=$PUBLISH"
             echo "tag=$TAG"; echo "title=$TITLE"
+            echo "have_apk=$HAVE_APK"
           } >> "$GITHUB_OUTPUT"
 
   android:
@@ -108,7 +110,11 @@ jobs:
           SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
           yes | "$SDKMANAGER" --licenses > /dev/null
           "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0"
+      # A published Android version is never built a second time:
+      # a desktop release carries the same signed file again, so it
+      # needs no signing key and one version is always one file.
       - name: Decode signing key
+        if: ${{ needs.plan.outputs.have_apk != 'true' }}
         env:
           KEYSTORE_B64: ${{ secrets.OGRE_KEYSTORE_B64 }}
         run: |
@@ -118,13 +124,35 @@ jobs:
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --max-workers=2
       - name: Assemble signed release
+        if: ${{ needs.plan.outputs.have_apk != 'true' }}
         env:
           SENTINEL_APP_KEYSTORE: ${{ runner.temp }}/ogre-release.p12
           SENTINEL_APP_KEYSTORE_PASSWORD: ${{ secrets.OGRE_KEYSTORE_PASSWORD }}
           SENTINEL_APP_KEY_ALIAS: ${{ secrets.OGRE_KEY_ALIAS }}
           SENTINEL_APP_KEY_PASSWORD: ${{ secrets.OGRE_KEYSTORE_PASSWORD }}
         run: ./gradlew assembleRelease --max-workers=2
+      - name: Reuse the published APK
+        if: ${{ needs.plan.outputs.have_apk == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CERT: 05db018ab2083898cdf3d300ee405b0d2d586ddd8c890cd678cd5a2fa37bd7a6
+        run: |
+          set -euo pipefail
+          VERSION="$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
+          APK="Ogre-Browser-$VERSION.apk"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            -q ".[] | select(any(.assets[]; .name == \"$APK\")) | .tag_name" > tags.txt
+          TAG="$(sed -n 1p tags.txt)"
+          test -n "$TAG"
+          mkdir -p out sums
+          gh release download "$TAG" --pattern "$APK" --dir out
+          gh release download "$TAG" --pattern SHA256SUMS --dir sums
+          grep -F " $APK" sums/SHA256SUMS > sums/apk.sum
+          (cd out && sha256sum -c ../sums/apk.sum)
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "out/$APK" | tee sums/certs.txt
+          grep -qi "SHA-256 digest: $CERT" sums/certs.txt
       - name: Verify signature and stage
+        if: ${{ needs.plan.outputs.have_apk != 'true' }}
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/release/app-release.apk
