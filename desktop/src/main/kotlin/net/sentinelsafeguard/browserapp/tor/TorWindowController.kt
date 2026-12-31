@@ -325,9 +325,10 @@ class TorWindowController(
             host.ensureStarted()
             return
         }
-        val browser = host.browserFor(tab.id)
-        if (browser != null) {
-            if (browser.url != url) browser.loadURL(url)
+        if (host.hasBrowser(tab.id)) {
+            // Not browser.loadURL: JCEF drops it while the tab's
+            // browser is still being created.
+            host.navigate(tab.id, url)
         } else {
             ensureBrowser(tabStore.tabs.first { it.id == tab.id })
         }

@@ -287,6 +287,19 @@ against the Tor Project's published sum.
   history, favorites, settings and the tab session kept their
   first write there and refused every later one.
 
+- **Tabs opened together all load.** In the Tor window every tab
+  but one stayed blank when several were restored, and a private
+  tab could report failed isolation because of another one that
+  was closed quickly or opened 15 seconds earlier.
+- **Chromium's page preloading is off**, in every tab and in the
+  Tor window. A page could use it to reach a listed host past the
+  handlers that decide requests.
+
+Known limit: two kinds of request do not pass those handlers.
+WebSocket connections are not judged in any tab, and what a
+service worker or shared worker asks for is judged in private
+tabs only.
+
 Known limit: Chromium is not told when a tab is in the
 background. JCEF's call for it does nothing on Windows and
 Linux, so background pages keep running at full speed.

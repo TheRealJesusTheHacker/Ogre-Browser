@@ -47,6 +47,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.swing.JPanel
 import javax.swing.SwingUtilities
+import javax.swing.Timer
 
 // ---------------------------------------------------------------------------
 // The desktop engine host: Chromium via JCEF (CEF 152.0.6 /
@@ -266,6 +267,9 @@ open class CefHost(
     // Drained inside a CEF callback (the CEF UI thread), never
     // from app threads.
     private val privatePending = LinkedHashMap<String, String>()
+
+    /** Private tabs waiting for a browser that are still open. */
+    private val privateWanted = ConcurrentHashMap.newKeySet<String>()
     private val privateLock = Any()
     @Volatile private var bootstrapBrowser: CefBrowser? = null
     @Volatile private var bootstrapFrame: Frame? = null
@@ -312,9 +316,16 @@ open class CefHost(
 
     /** Loads [url] in the tab's existing browser — or, when that
      *  is still being created, as soon as it is: JCEF drops a
-     *  loadURL that comes earlier. */
+     *  loadURL that comes earlier. In the Tor child nothing is
+     *  loaded, now or on arrival, before the WebRTC guard is
+     *  verified: the address joins the held ones. */
     fun navigate(tabId: String, url: String) {
         val browser = browsers[tabId] ?: return
+        if (config.torChild && !torWebRtcGuard.mayLoadRealUrl) {
+            heldTorLoads[tabId] = url
+            return
+        }
+        heldTorLoads.remove(tabId)
         val guard = creating[browser]
         if (guard != null) {
             guard.nextUrl = url
@@ -344,6 +355,14 @@ open class CefHost(
          *  CLOSED under this bucket instead of letting a listed
          *  domain through on an identity miss. */
         const val UNATTRIBUTED_TAB = "__unattributed"
+
+        /** Profile preference behind Chromium's "Preload pages";
+         *  2 is its "never". */
+        const val PRELOADING_PREF = "net.network_prediction_options"
+        const val PRELOADING_NEVER = 2
+
+        /** How long a private tab may wait for its context. */
+        private const val PRIVATE_WAIT_MS = 15_000
     }
 
     // -- lifecycle -----------------------------------------------------------
@@ -462,6 +481,7 @@ open class CefHost(
         bootstrapFrame?.let { runCatching { it.dispose() } }
         bootstrapFrame = null
         synchronized(privateLock) { privatePending.clear() }
+        privateWanted.clear()
         heldTorLoads.clear()
         privateContexts.values.forEach { runCatching { it.dispose() } }
         privateContexts.clear()
@@ -554,6 +574,7 @@ open class CefHost(
         cosmeticNonces.remove(tabId)
         cosmeticFrameCounts.remove(tabId)
         synchronized(privateLock) { privatePending.remove(tabId) }
+        privateWanted.remove(tabId)
         val browser = browsers.remove(tabId) ?: run {
             // A tab whose private context never arrived still owns
             // a context if one was created for it meanwhile.
@@ -677,10 +698,15 @@ open class CefHost(
      *  purely so CEF creates it — whose only job is to BE a
      *  UI-thread callback. */
     private fun queuePrivateBrowser(tabId: String, url: String) {
-        synchronized(privateLock) { privatePending[tabId] = url }
+        privateWanted.add(tabId)
+        // One step with the drain's: either that one takes this
+        // tab along, or its bootstrap is gone and a new one starts.
+        val (waiting, underWay) = synchronized(privateLock) {
+            (privatePending.put(tabId, url) != null) to (bootstrapBrowser != null)
+        }
         val c = client ?: return
-        armPrivateWatchdog()
-        if (bootstrapBrowser != null) return
+        if (!waiting) armPrivateWatchdog(tabId)
+        if (underWay) return
         // Always bootstrap: a live browser's NEXT creation would
         // also drain (onAfterCreated drains unconditionally),
         // but no creation may ever come — the bootstrap browser
@@ -705,30 +731,33 @@ open class CefHost(
         }
     }
 
-    @Volatile private var privateWatchdogArmed = false
+    /** The watchdog running for each waiting private tab. */
+    private val privateWatchdogs = HashMap<String, Timer>()
 
-    /** The fail-closed backstop for the UI-thread drain: if no
-     *  CEF callback drains the pending private contexts within
-     *  the window, those tabs are reported as isolation failures
-     *  — they load NOTHING, and specifically never fall back to
-     *  the global context. */
-    private fun armPrivateWatchdog() {
-        synchronized(privateLock) {
-            if (privateWatchdogArmed) return
-            privateWatchdogArmed = true
-        }
-        Thread({
-            Thread.sleep(15_000)
-            synchronized(privateLock) { privateWatchdogArmed = false }
-            val boot = bootstrapBrowser
-            if (boot != null) {
-                bootstrapBrowser = null
-                close(boot)
-                bootstrapFrame?.let { runCatching { it.dispose() } }
-                bootstrapFrame = null
+    /** The fail-closed backstop for the UI-thread drain: a tab no
+     *  CEF callback has drained within the window is reported as
+     *  an isolation failure — it loads NOTHING, and specifically
+     *  never falls back to the global context. Every tab has the
+     *  whole window: one shared watchdog, started by the first
+     *  private tab, used to fail a tab opened just before it
+     *  went off. */
+    private fun armPrivateWatchdog(tabId: String) {
+        val timer = Timer(PRIVATE_WAIT_MS, null)
+        timer.isRepeats = false
+        timer.addActionListener {
+            val stuck = synchronized(privateLock) {
+                // Drained, and perhaps asked for again since.
+                if (privateWatchdogs[tabId] !== timer) return@addActionListener
+                privateWatchdogs.remove(tabId)
+                (privatePending.remove(tabId) != null).also { if (it) retireBootstrap() }
             }
-            failAllPendingPrivate()
-        }, "ogre-private-context-watchdog").apply { isDaemon = true; start() }
+            if (stuck) {
+                privateWanted.remove(tabId)
+                events.onPrivateIsolationFailed(tabId)
+            }
+        }
+        synchronized(privateLock) { privateWatchdogs.put(tabId, timer) }?.stop()
+        timer.start()
     }
 
     private fun failAllPendingPrivate() {
@@ -743,9 +772,15 @@ open class CefHost(
 
     /** Runs INSIDE a CEF callback — the CEF UI thread, the only
      *  thread context creation is accepted on. Creates every
-     *  pending private context, then the real browsers on them. */
-    private fun drainPrivateContexts() {
+     *  pending private context, then the real browsers on them.
+     *  [created] is the browser the callback is for. */
+    private fun drainPrivateContexts(created: CefBrowser) {
         val pending = synchronized(privateLock) {
+            // The bootstrap has done its one job, also when the tab
+            // it was started for is closed by now. Left in place it
+            // would never call back again, and the next private tab
+            // would wait for it in vain ("isolation failed").
+            if (privatePending.isNotEmpty() || created === bootstrapBrowser) retireBootstrap()
             if (privatePending.isEmpty()) return
             val copy = privatePending.toMap()
             privatePending.clear()
@@ -774,39 +809,60 @@ open class CefHost(
                 events.onPrivateIsolationFailed(tabId)
                 continue
             }
-            privateContexts[tabId] = context
+            disablePreloading(context)
             ready.add(Triple(tabId, url, context))
         }
         if (ready.isNotEmpty()) {
             SwingUtilities.invokeLater {
                 for ((tabId, url, context) in ready) {
-                    val browser = createOnContext(c, tabId, TabKind.PRIVATE, url, context)
+                    // Closed while its context was made: no browser
+                    // for it, on this context or any other.
+                    if (!privateWanted.remove(tabId)) {
+                        runCatching { context.dispose() }
+                        continue
+                    }
+                    privateContexts[tabId] = context
+                    // An address asked for meanwhile replaces the first.
+                    val latest = synchronized(privateLock) { privatePending.remove(tabId) } ?: url
+                    val browser = createOnContext(c, tabId, TabKind.PRIVATE, latest, context)
                     if (browser == null) {
-                        synchronized(privateLock) { privatePending.remove(tabId) }
                         privateContexts.remove(tabId)
                         runCatching { context.dispose() }
                         events.onPrivateIsolationFailed(tabId)
                     } else {
-                        synchronized(privateLock) { privatePending.remove(tabId) }
                         events.onTabBrowserReady(tabId)
                     }
                 }
             }
         }
-        // The bootstrap browser has done its one job. Its
-        // disposal is deferred out of the current callback (the
-        // drain may be running inside the bootstrap's own
-        // onAfterCreated).
-        val boot = bootstrapBrowser
-        if (boot != null) {
-            bootstrapBrowser = null
-            val frame = bootstrapFrame
-            bootstrapFrame = null
-            SwingUtilities.invokeLater {
-                close(boot)
-                frame?.let { runCatching { it.dispose() } }
-            }
+    }
+
+    /** Closing is deferred out of the current callback: the drain
+     *  may be running inside the bootstrap's own onAfterCreated. */
+    private fun retireBootstrap() {
+        val boot = bootstrapBrowser ?: return
+        bootstrapBrowser = null
+        val frame = bootstrapFrame
+        bootstrapFrame = null
+        SwingUtilities.invokeLater {
+            close(boot)
+            frame?.let { runCatching { it.dispose() } }
         }
+    }
+
+    @Volatile private var preloadingSettled = false
+
+    /** Chromium's own "preload pages" switch, off. Pages can ask
+     *  for other pages to be fetched ahead (speculation rules);
+     *  those requests reach none of the handlers below, so a
+     *  listed host was contacted with protection on. CEF UI
+     *  thread only, like every preference. */
+    private fun disablePreloading(context: CefRequestContext?) {
+        val error = runCatching {
+            if (context == null) "no request context"
+            else context.setPreference(PRELOADING_PREF, PRELOADING_NEVER)
+        }.getOrElse { it.toString() }
+        if (error != null) System.err.println("ogre-engine: preloading stays on: $error")
     }
 
     /** One WebRTC-guard attempt: set the scalar preference on
@@ -873,15 +929,13 @@ open class CefHost(
                 // Release the held loads (on the EDT — browser
                 // calls stay off the callback thread, the same
                 // discipline as the private-context drain).
-                val held = heldTorLoads.toMap()
-                heldTorLoads.clear()
-                if (held.isNotEmpty()) {
-                    onEdt {
-                        for ((tabId, url) in held) {
-                            val browser = browsers[tabId] ?: continue
-                            if (browser.url != url) browser.loadURL(url)
-                        }
-                    }
+                // Through navigate(): the guard is verified when
+                // the FIRST browser arrives, and the others are
+                // still being created then. A plain loadURL is
+                // dropped there and left every Tor tab but the
+                // first one blank.
+                onEdt {
+                    for ((tabId, url) in heldTorLoads.toMap()) navigate(tabId, url)
                 }
             }
             TorWebRtcGuard.State.FAILED -> {
@@ -1254,7 +1308,11 @@ open class CefHost(
             // scalar preference here for the same reason.
             val guard = creating.remove(browser)
             guard?.created = true
-            drainPrivateContexts()
+            if (!preloadingSettled) {
+                preloadingSettled = true
+                disablePreloading(runCatching { CefRequestContext.getGlobalContext() }.getOrNull())
+            }
+            drainPrivateContexts(browser)
             applyTorChildWebRtcPolicy()
             if (guard?.cancelled == true) {
                 // Its tab was closed while Chromium was at work.
