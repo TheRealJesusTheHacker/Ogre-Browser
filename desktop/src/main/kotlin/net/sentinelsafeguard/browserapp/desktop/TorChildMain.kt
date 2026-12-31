@@ -99,7 +99,7 @@ object TorChildMain {
                     controller.startup.mark(StartupPhase.FIRST_FRAME)
                     controller.host.ensureStarted()
                 }
-                net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme {
+                net.sentinelsafeguard.browserapp.ui.DesktopTheme {
                     TorBrowserWindow(controller)
                 }
             }

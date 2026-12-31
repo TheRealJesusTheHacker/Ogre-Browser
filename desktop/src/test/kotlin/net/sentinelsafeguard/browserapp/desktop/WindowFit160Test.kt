@@ -8,6 +8,19 @@ import org.junit.Test
 // Desktop 1.6.0: the first window never opens past the screen edge.
 class WindowFit160Test {
 
+    /** Without a default content color Material3 draws unstyled
+     *  text and icons black, unreadable on this app's ground. */
+    @Test
+    fun bothWindowsSetAReadableDefaultTextColor() {
+        val main = "src/main/kotlin/net/sentinelsafeguard/browserapp/"
+        fun source(rel: String) = listOf(main + rel, "desktop/$main$rel")
+            .map { java.io.File(it) }.first { it.isFile }.readText()
+        for (window in listOf("desktop/Main.kt", "desktop/TorChildMain.kt")) {
+            assertTrue(window, source(window).contains("DesktopTheme {"))
+        }
+        assertTrue(source("ui/DesktopTheme.kt").contains("LocalContentColor provides SentinelText"))
+    }
+
     @Test
     fun bigScreenKeepsPreferredSizeFloating() {
         val d = WindowFit.decide(1280f, 860f, 2560f, 1400f)

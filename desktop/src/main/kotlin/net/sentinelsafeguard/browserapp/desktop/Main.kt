@@ -9,7 +9,7 @@ import androidx.compose.ui.window.application
 import net.sentinelsafeguard.browserapp.tabs.TabKind
 import net.sentinelsafeguard.browserapp.tor.TorChildArgs
 import net.sentinelsafeguard.browserapp.ui.BrowserWindow
-import net.sentinelsafeguard.browserapp.ui.theme.SentinelTheme
+import net.sentinelsafeguard.browserapp.ui.DesktopTheme
 import org.jetbrains.skia.Image as SkiaImage
 import java.awt.Frame
 import kotlin.system.exitProcess
@@ -126,7 +126,7 @@ fun main(args: Array<String>) {
                     }
                 }
             }
-            SentinelTheme {
+            DesktopTheme {
                 BrowserWindow(controller)
             }
         }
