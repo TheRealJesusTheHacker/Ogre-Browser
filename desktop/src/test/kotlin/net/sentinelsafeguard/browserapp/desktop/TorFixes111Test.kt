@@ -175,6 +175,23 @@ class TorFixes111Test {
         }
     }
 
+    /** Windows does not delete a file another process holds open;
+     *  the wipe has to outlast the helpers of a crashed child. */
+    @Test
+    fun wipeOutlastsFilesStillHeldByDyingHelpers() {
+        val dir = java.nio.file.Files.createTempDirectory("ogre-wipe-held").toFile()
+        val held = File(dir, "cef/Default/History").apply { parentFile.mkdirs(); writeText("tor url") }
+        val open = java.io.RandomAccessFile(held, "rw")
+        val release = Thread { Thread.sleep(700); open.close() }.apply { start() }
+        try {
+            TorSessionWipe.wipeAll(dir)
+            assertEquals(emptyList<String>(), dir.list()!!.toList())
+        } finally {
+            release.join()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test
     fun wipeToleratesAMissingDirectory() {
         val missing = File(
