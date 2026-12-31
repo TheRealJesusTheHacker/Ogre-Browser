@@ -140,10 +140,9 @@ jobs:
           set -euo pipefail
           VERSION="$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
           APK="Ogre-Browser-$VERSION.apk"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            -q ".[] | select(any(.assets[]; .name == \"$APK\")) | .tag_name" > tags.txt
-          TAG="$(sed -n 1p tags.txt)"
-          test -n "$TAG"
+          # The release that first carried it. A later desktop release
+          # holds a rebuilt copy with another hash.
+          TAG="v$VERSION"
           mkdir -p out sums
           gh release download "$TAG" --pattern "$APK" --dir out
           gh release download "$TAG" --pattern SHA256SUMS --dir sums
@@ -193,6 +192,28 @@ jobs:
           VERSION="$(grep -m1 'packageVersion = ' desktop/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
           mkdir -p out
           cp desktop/build/compose/binaries/main-release/deb/*.deb "out/Ogre-Browser-Desktop-$VERSION.deb"
+      # The package as a user gets it: installed, started, one page
+      # opened, its script run. Unit tests cannot see a package that
+      # lacks its engine or does not start.
+      - name: Install it and open a page
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./out/*.deb xvfb
+          APP="$(dpkg -L ogre-browser | grep '/bin/' | sed -n 1p)"
+          test -x "$APP"
+          mkdir site
+          echo "<!doctype html><title>ok</title><h1>ok</h1><script src=/ran.js></script>" > site/p1.html
+          echo "fetch('/done')" > site/ran.js
+          python3 -m http.server 18765 --bind 127.0.0.1 --directory site 2> web.log &
+          export XDG_DATA_HOME="$RUNNER_TEMP/ogre-profile"
+          mkdir -p "$XDG_DATA_HOME"
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$APP" http://localhost:18765/p1.html > app.log 2>&1 &
+          for _ in $(seq 1 180); do grep -q '/done' web.log && break; sleep 1; done
+          cat "$XDG_DATA_HOME/ogre-browser/instance.log" || true
+          cat web.log
+          grep -q '/done' web.log || { tail -60 app.log; exit 1; }
+          sleep 10
+          pgrep -f "$APP" > /dev/null || { echo "Ogre did not stay open"; tail -60 app.log; exit 1; }
       - uses: actions/upload-artifact@v5
         with:
           name: deb
@@ -237,6 +258,41 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           $exe = Get-ChildItem desktop/build/compose/binaries/main-release/exe/*.exe | Select-Object -First 1
           Copy-Item $exe.FullName "out/Ogre-Browser-Desktop-$v.exe"
+      # The installer as a user gets it: installed, started, one page
+      # opened, its script run, removed again.
+      - name: Install it and open a page
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-ChildItem out/*.exe | Select-Object -First 1).FullName
+          $p = Start-Process $setup -ArgumentList '/quiet', '/norestart' -PassThru
+          if (-not $p.WaitForExit(600000)) { throw 'the installer did not finish' }
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          $exe = @($env:ProgramFiles, $env:LOCALAPPDATA) | ForEach-Object { Join-Path $_ 'Ogre Browser\Ogre Browser.exe' } |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw 'installed app not found' }
+          Write-Host "installed: $exe"
+          New-Item -ItemType Directory site | Out-Null
+          Set-Content site/p1.html '<!doctype html><title>ok</title><h1>ok</h1><script src=/ran.js></script>'
+          Set-Content site/ran.js "fetch('/done')"
+          $web = Start-Process python -ArgumentList '-m', 'http.server', '18765', '--bind', '127.0.0.1', '--directory', 'site' `
+            -RedirectStandardError web.log -PassThru
+          $env:XDG_DATA_HOME = Join-Path $env:RUNNER_TEMP 'ogre-profile'
+          New-Item -ItemType Directory -Force $env:XDG_DATA_HOME | Out-Null
+          $app = Start-Process $exe -ArgumentList 'http://localhost:18765/p1.html' -PassThru
+          $ran = $false
+          foreach ($i in 1..180) {
+            if (Select-String -Path web.log -SimpleMatch '/done' -Quiet) { $ran = $true; break }
+            Start-Sleep 1
+          }
+          Get-Content (Join-Path $env:XDG_DATA_HOME 'ogre-browser/instance.log') -ErrorAction Continue
+          Get-Content web.log
+          if (-not $ran) { throw 'the page did not load in 180 s' }
+          Start-Sleep 10
+          if (-not (Get-Process 'Ogre Browser' -ErrorAction SilentlyContinue)) { throw 'Ogre did not stay open' }
+          Get-Process 'Ogre Browser', 'jcef_helper' -ErrorAction SilentlyContinue | Stop-Process -Force
+          Stop-Process $web -Force
+          exit 0
       - uses: actions/upload-artifact@v5
         with:
           name: exe
