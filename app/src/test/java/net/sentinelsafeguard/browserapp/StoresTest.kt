@@ -29,6 +29,20 @@ class StoresTest {
 
     private fun json(name: String) = JsonFile(File(tmp.root, name))
 
+    /** Windows will not replace a file someone is reading; the
+     *  write has to wait for the reader, not be lost. */
+    @Test
+    fun writeSurvivesAReaderHoldingTheFile() {
+        val file = File(tmp.root, "shared.json")
+        val store = JsonFile(file)
+        store.write(org.json.JSONObject().put("n", 1))
+        val reader = file.inputStream()
+        val release = Thread { Thread.sleep(60); reader.close() }.apply { start() }
+        store.write(org.json.JSONObject().put("n", 2))
+        release.join()
+        assertEquals(2, store.read().getInt("n"))
+    }
+
     @Test
     fun historyRefusesPrivateAndTorAtTheStore() {
         val h = HistoryStore(json("h.json"))

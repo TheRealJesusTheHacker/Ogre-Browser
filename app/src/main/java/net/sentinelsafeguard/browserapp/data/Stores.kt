@@ -5,6 +5,7 @@ import net.sentinelsafeguard.browserapp.tabs.TabKind
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -86,10 +87,29 @@ class JsonFile(
         // Not File.renameTo: on Windows it refuses to replace an
         // existing file, so there every store kept its first write
         // and threw on all later ones.
-        Files.move(
-            tmp.toPath(), file.toPath(),
-            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
-        )
+        //
+        // Windows also refuses while anyone has the old file open.
+        // The main and the Tor window poll each other's files, so
+        // that happens; a read is over in a moment, so try again
+        // instead of losing the write.
+        var attempt = 0
+        while (true) {
+            try {
+                Files.move(
+                    tmp.toPath(), file.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE,
+                )
+                return
+            } catch (e: AccessDeniedException) {
+                if (++attempt == REPLACE_ATTEMPTS) throw e
+                Thread.sleep(REPLACE_PAUSE_MS)
+            }
+        }
+    }
+
+    private companion object {
+        const val REPLACE_ATTEMPTS = 20
+        const val REPLACE_PAUSE_MS = 10L
     }
 }
 
