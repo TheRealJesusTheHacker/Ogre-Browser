@@ -475,6 +475,30 @@ tasks.withType<Test>().configureEach {
 compose.desktop {
     application {
         mainClass = "net.sentinelsafeguard.browserapp.desktop.MainKt"
+        // Memory, Windows only: that is where it was measured (an
+        // 8 GB PC). The Tor window is the same launcher and gets the
+        // same options.
+        if (torIsWindows) {
+            jvmArgs += listOf(
+                // Java2D draws nothing the user sees — Skia draws the
+                // window, Chromium the page — but by default it opens
+                // its own Direct3D 9 device, and Swing keeps a copy of
+                // the whole window to draw into (30 MB at 4K).
+                "-Dsun.java2d.d3d=false",
+                "-Dawt.nativeDoubleBuffering=true",
+                // The live heap is 10 MB at Home and about 35 MB with
+                // pages. Unset, Java may take a quarter of the PC's
+                // memory and seldom gives any back.
+                "-Xmx512m",
+                "-XX:MinHeapFreeRatio=10",
+                "-XX:MaxHeapFreeRatio=30",
+                // The default commits 32 MB for this one table.
+                "-XX:MarkStackSize=262144",
+                "-XX:ConcGCThreads=1",
+                // Not here: fewer ParallelGCThreads and Serial GC save
+                // a little more but showed the window later.
+            )
+        }
         buildTypes.release.proguard {
             configurationFiles.from("proguard-rules.pro")
         }
