@@ -767,7 +767,7 @@ open class CefHost(
         val ready = ArrayList<Triple<String, String, CefRequestContext>>()
         for ((tabId, url) in pending) {
             val context = runCatching {
-                CefRequestContext.createContext(ContextResourceHandler())
+                CefRequestContext.createContext(ContextResourceHandler(tabId))
             }.getOrNull()
             if (context == null) {
                 System.err.println("ogre-private: context creation refused for tab $tabId")
@@ -937,13 +937,14 @@ open class CefHost(
      *  (tab id, shield category) to count when the request must
      *  be blocked, or null when it may proceed. */
     private fun blockedCountTab(
-        browser: CefBrowser, url: String?,
+        browser: CefBrowser?, url: String?,
         type: FilterRules.ReqType, pageHost: String,
         method: String, topLevelNavigation: Boolean = false,
+        ownerTab: String? = null,
     ): Pair<String, Int>? {
         val host = UrlLogic.hostOf(url ?: "")
         if (host.isEmpty()) return null
-        val tabId = tabIdFor(browser) ?: UNATTRIBUTED_TAB
+        val tabId = browser?.let { tabIdFor(it) } ?: ownerTab ?: UNATTRIBUTED_TAB
         if (!events.isProtectionOn(tabId)) return null
         // A TOP-LEVEL navigation to the user's own machine or
         // LAN is never a tracker load, even when the address
@@ -1034,13 +1035,22 @@ open class CefHost(
      *  on CEF's client-vs-context fallback order for
      *  context-bound browsers. (The 2026-11-14 probe proved the
      *  client handler does dispatch for custom contexts too —
-     *  this makes the wiring explicit rather than incidental.) */
-    private inner class ContextResourceHandler : CefRequestContextHandlerAdapter() {
+     *  this makes the wiring explicit rather than incidental.)
+     *
+     *  Requests made by a service worker or a shared worker have
+     *  no browser and no frame, and reach ONLY this handler. A
+     *  private context belongs to exactly one tab, [ownerTab], so
+     *  they are judged and counted as that tab's. (Declared
+     *  non-null, both made Kotlin throw before the decision, and
+     *  the request went out unblocked.) */
+    private inner class ContextResourceHandler(
+        private val ownerTab: String,
+    ) : CefRequestContextHandlerAdapter() {
         override fun getResourceRequestHandler(
-            browser: CefBrowser, frame: CefFrame, request: CefRequest,
+            browser: CefBrowser?, frame: CefFrame?, request: CefRequest,
             isNavigation: Boolean, isDownload: Boolean, requestInitiator: String?,
             disableDefaultHandling: BoolRef?,
-        ): CefResourceRequestHandler = ResourceHandler()
+        ): CefResourceRequestHandler = ResourceHandler(ownerTab, requestInitiator)
     }
 
     private inner class RequestHandler : CefRequestHandlerAdapter() {
@@ -1137,13 +1147,18 @@ open class CefHost(
         }
     }
 
-    private inner class ResourceHandler : CefResourceRequestHandlerAdapter() {
+    /** [ownerTab] and [initiator] stand in for the browser and the
+     *  page where a worker's request has neither. */
+    private inner class ResourceHandler(
+        private val ownerTab: String? = null,
+        private val initiator: String? = null,
+    ) : CefResourceRequestHandlerAdapter() {
         override fun getCookieAccessFilter(
-            browser: CefBrowser, frame: CefFrame, request: CefRequest,
-        ): CefCookieAccessFilter = CookieFilter()
+            browser: CefBrowser?, frame: CefFrame?, request: CefRequest,
+        ): CefCookieAccessFilter = CookieFilter(ownerTab, initiator)
 
         override fun onBeforeResourceLoad(
-            browser: CefBrowser, frame: CefFrame, request: CefRequest,
+            browser: CefBrowser?, frame: CefFrame?, request: CefRequest,
         ): Boolean {
             // Global Privacy Control (1.4.0): every request in
             // both processes carries the Sec-GPC signal, as the
@@ -1183,11 +1198,11 @@ open class CefHost(
             if (!config.torChild && topLevel && UrlLogic.isOnion(request.url ?: "")) {
                 return true
             }
-            val pageHost = UrlLogic.hostOf(frame.url ?: browser.url ?: "")
+            val pageHost = UrlLogic.hostOf(frame?.url ?: browser?.url ?: initiator ?: "")
             val countResult = blockedCountTab(
                 browser, request.url, reqTypeOf(request.resourceType),
                 pageHost, request.method ?: "GET",
-                topLevelNavigation = topLevel,
+                topLevelNavigation = topLevel, ownerTab = ownerTab,
             ) ?: return false
             events.onRequestBlocked(countResult.first, countResult.second)
             return true
@@ -1197,19 +1212,22 @@ open class CefHost(
     /** Third-party cookies are refused while the site's protection
      *  is on; first-party cookies (the cookie's domain is the
      *  page's own host or a parent of it) always pass. */
-    private inner class CookieFilter : CefCookieAccessFilterAdapter() {
+    private inner class CookieFilter(
+        private val ownerTab: String?,
+        private val initiator: String?,
+    ) : CefCookieAccessFilterAdapter() {
         override fun canSendCookie(
-            browser: CefBrowser, frame: CefFrame, request: CefRequest, cookie: CefCookie,
+            browser: CefBrowser?, frame: CefFrame?, request: CefRequest, cookie: CefCookie,
         ): Boolean = allowed(browser, cookie)
 
         override fun canSaveCookie(
-            browser: CefBrowser, frame: CefFrame, request: CefRequest,
+            browser: CefBrowser?, frame: CefFrame?, request: CefRequest,
             response: CefResponse, cookie: CefCookie,
         ): Boolean = allowed(browser, cookie)
 
-        private fun allowed(browser: CefBrowser, cookie: CefCookie): Boolean {
-            val tabId = tabIdFor(browser) ?: return true
-            val pageHost = UrlLogic.hostOf(browser.url ?: "")
+        private fun allowed(browser: CefBrowser?, cookie: CefCookie): Boolean {
+            val tabId = browser?.let { tabIdFor(it) } ?: ownerTab ?: return true
+            val pageHost = UrlLogic.hostOf(browser?.url ?: initiator ?: "")
             val domain = cookie.domain.trim().trimStart('.').lowercase()
             if (domain.isEmpty() || pageHost.isEmpty()) return true
             if (pageHost == domain || pageHost.endsWith(".$domain")) return true
