@@ -1,5 +1,6 @@
 package net.sentinelsafeguard.browserapp.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,26 +9,35 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -35,12 +45,16 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -48,9 +62,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -73,9 +85,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -109,6 +118,7 @@ import net.sentinelsafeguard.browserapp.tabs.TabState
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import net.sentinelsafeguard.browserapp.tor.TorStatus
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelAmber
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelBlack
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainerHigh
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
@@ -240,11 +250,11 @@ private fun FavoritesBar(controller: BrowserController) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(SentinelSurfaceVariant)
+            .background(Look.Bar)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 6.dp, vertical = 3.dp),
+            .padding(start = 10.dp, end = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items.forEach { fav ->
             Surface(
@@ -254,11 +264,11 @@ private fun FavoritesBar(controller: BrowserController) {
             ) {
                 Text(
                     text = fav.title.ifBlank { fav.url },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = SentinelMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SentinelText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.widthIn(max = 180.dp).padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
         }
@@ -269,9 +279,9 @@ private fun FavoritesBar(controller: BrowserController) {
         ) {
             Text(
                 text = Strings.get("menu_bookmarks"),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = SentinelGreen,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
     }
@@ -288,17 +298,20 @@ private fun TabStrip(controller: BrowserController) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(SentinelSurfaceVariant)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .background(Look.Strip)
+            .padding(start = 8.dp, end = 8.dp, top = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Tabs and + share all the room the status leaves over.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             tabs.forEach { tab -> TabChip(controller, tab, tab.id == selectedId) }
         }
+        Spacer(Modifier.width(6.dp))
         // The new-tab control: a visible, estate-styled + button
         // that CREATES a tab on click — the same action as Ctrl+T.
         // (Through 1.0.1 the + was a plain icon button whose click
@@ -314,9 +327,9 @@ private fun TabStrip(controller: BrowserController) {
             ) {
                 Box(
                     Modifier
-                        .size(34.dp)
+                        .size(28.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(SentinelContainerHigh)
+                        .background(SentinelContainer)
                         .combinedClickable(
                             onClick = { controller.newTab(TabKind.NORMAL) },
                             onLongClick = { newMenu = true },
@@ -327,24 +340,22 @@ private fun TabStrip(controller: BrowserController) {
                         Icons.Filled.Add,
                         contentDescription = Strings.get("menu_new_tab"),
                         tint = SentinelGreen,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
             DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_new_tab")) },
-                    onClick = { newMenu = false; controller.newTab(TabKind.NORMAL) },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_new_private_tab")) },
-                    onClick = { newMenu = false; controller.newTab(TabKind.PRIVATE) },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_new_tor_tab")) },
-                    onClick = { newMenu = false; controller.newTab(TabKind.TOR) },
-                )
+                MenuRow(Strings.get("menu_new_tab"), Icons.Filled.Add) {
+                    newMenu = false; controller.newTab(TabKind.NORMAL)
+                }
+                MenuRow(Strings.get("menu_new_private_tab"), Icons.Filled.VisibilityOff) {
+                    newMenu = false; controller.newTab(TabKind.PRIVATE)
+                }
+                MenuRow(Strings.get("menu_new_tor_tab"), Icons.Filled.VpnKey) {
+                    newMenu = false; controller.newTab(TabKind.TOR)
+                }
             }
+        }
         }
         val torState = controller.tor.state
         if (torState.status != TorStatus.OFF || tabs.any { it.kind == TabKind.TOR }) {
@@ -356,7 +367,7 @@ private fun TabStrip(controller: BrowserController) {
             ) {
                 Text(
                     text = torStatusLabel(controller),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = if (torState.status == TorStatus.READY) SentinelGreen else SentinelMuted,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
@@ -367,48 +378,19 @@ private fun TabStrip(controller: BrowserController) {
 
 @Composable
 private fun TabChip(controller: BrowserController, tab: TabState, selected: Boolean) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) SentinelContainerHigh else SentinelContainer,
-        modifier = Modifier.clickable { controller.selectTab(tab.id) },
-    ) {
-        Row(
-            Modifier.padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            when (tab.kind) {
-                TabKind.TOR -> Text(
-                    "TOR",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SentinelGreen,
-                )
-                TabKind.PRIVATE -> Icon(
-                    Icons.Filled.VisibilityOff,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = SentinelMuted,
-                )
-                TabKind.NORMAL -> Unit
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = tab.title.ifBlank {
-                    UrlLogic.hostOf(tab.url).ifBlank { Strings.get("tab_untitled") }
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected) SentinelText else SentinelMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(140.dp),
-            )
-            IconButton(
-                onClick = { controller.closeTab(tab.id) },
-                modifier = Modifier.size(22.dp),
-            ) {
-                Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(13.dp))
-            }
-        }
-    }
+    TabPill(
+        title = tab.title.ifBlank {
+            UrlLogic.hostOf(tab.url).ifBlank { Strings.get("tab_untitled") }
+        },
+        selected = selected,
+        onSelect = { controller.selectTab(tab.id) },
+        onClose = { controller.closeTab(tab.id) },
+        mark = when (tab.kind) {
+            TabKind.TOR -> ({ Icon(Icons.Filled.VpnKey, null, tint = SentinelGreen, modifier = Modifier.size(13.dp)) })
+            TabKind.PRIVATE -> ({ Icon(Icons.Filled.VisibilityOff, null, tint = SentinelMuted, modifier = Modifier.size(13.dp)) })
+            TabKind.NORMAL -> null
+        },
+    )
 }
 
 // -- omnibox --------------------------------------------------------
@@ -420,6 +402,7 @@ private fun OmniboxRow(controller: BrowserController, onClearData: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .background(Look.Bar)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -508,174 +491,96 @@ private fun OmniboxRow(controller: BrowserController, onClearData: () -> Unit) {
                     tint = ChromeLogic.ToolbarIconTint,
                 )
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_new_tab")) },
-                    onClick = { menu = false; controller.newTab(TabKind.NORMAL) },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_new_private_tab")) },
-                    onClick = { menu = false; controller.newTab(TabKind.PRIVATE) },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_new_tor_tab")) },
-                    onClick = { menu = false; controller.newTab(TabKind.TOR) },
-                )
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.width(280.dp)) {
+                MenuRow(Strings.get("menu_new_tab"), Icons.Filled.Add, "Ctrl+T") {
+                    menu = false; controller.newTab(TabKind.NORMAL)
+                }
+                MenuRow(Strings.get("menu_new_private_tab"), Icons.Filled.VisibilityOff) {
+                    menu = false; controller.newTab(TabKind.PRIVATE)
+                }
+                MenuRow(Strings.get("menu_new_tor_tab"), Icons.Filled.VpnKey) {
+                    menu = false; controller.newTab(TabKind.TOR)
+                }
+                MenuRow(
+                    Strings.get("dt_menu_reopen_closed"), Icons.Filled.Restore, "Ctrl+Shift+T",
+                    enabled = controller.tabStore.canReopenClosed,
+                ) { menu = false; controller.reopenClosed() }
+                MenuDivider()
                 // The spec's menu order (1.2.0, parity item 1 —
                 // the phone's 1.3.5 menu): Forward, then the
                 // page-conditional Add/Remove favorite, then the
-                // surface destinations. Desktop-only entries
-                // (Reopen closed tab, Zoom) stay after Find.
-                DropdownMenuItem(
-                    text = { Text(Strings.get("forward")) },
+                // surface destinations.
+                MenuRow(
+                    Strings.get("forward"), Icons.AutoMirrored.Filled.ArrowForward,
                     enabled = tab.canGoForward,
-                    onClick = { menu = false; controller.goForward(tab) },
-                )
+                ) { menu = false; controller.goForward(tab) }
                 if (tab.hasPage) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                Strings.get(
-                                    if (controller.isFavorite(tab)) {
-                                        "menu_remove_bookmark"
-                                    } else {
-                                        "menu_add_bookmark"
-                                    },
-                                ),
-                            )
-                        },
-                        onClick = { menu = false; controller.toggleFavorite(tab) },
-                    )
+                    val saved = controller.isFavorite(tab)
+                    MenuRow(
+                        Strings.get(if (saved) "menu_remove_bookmark" else "menu_add_bookmark"),
+                        if (saved) Icons.Filled.Delete else Icons.Filled.BookmarkAdd,
+                    ) { menu = false; controller.toggleFavorite(tab) }
                 }
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_bookmarks")) },
-                    onClick = {
-                        menu = false
-                        controller.openToolbarDestination(ToolbarDestination.FAVORITES)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_history")) },
-                    onClick = { menu = false; controller.panel = Panel.HISTORY },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_downloads")) },
-                    onClick = { menu = false; controller.panel = Panel.DOWNLOADS },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_find")) },
-                    onClick = { menu = false; controller.openFind(tab) },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("dt_menu_reopen_closed")) },
-                    enabled = controller.tabStore.canReopenClosed,
-                    onClick = { menu = false; controller.reopenClosed() },
-                )
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text(Strings.get("dt_zoom_in")) },
-                    onClick = { menu = false; controller.zoomIn(tab) },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("dt_zoom_out")) },
-                    onClick = { menu = false; controller.zoomOut(tab) },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("dt_zoom_reset")) },
-                    onClick = { menu = false; controller.zoomReset(tab) },
-                )
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_clear_data")) },
-                    onClick = { menu = false; onClearData() },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("menu_settings")) },
-                    onClick = {
-                        menu = false
-                        controller.openToolbarDestination(ToolbarDestination.SETTINGS)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(Strings.get("dt_menu_about")) },
-                    onClick = {
-                        menu = false
-                        controller.openToolbarDestination(ToolbarDestination.ABOUT)
-                    },
-                )
+                MenuRow(Strings.get("menu_find"), Icons.Filled.Search, "Ctrl+F", enabled = tab.hasPage) {
+                    menu = false; controller.openFind(tab)
+                }
+                ZoomRow(controller, tab)
+                MenuDivider()
+                MenuRow(Strings.get("menu_bookmarks"), Icons.Filled.Star) {
+                    menu = false
+                    controller.openToolbarDestination(ToolbarDestination.FAVORITES)
+                }
+                MenuRow(Strings.get("menu_history"), Icons.Filled.History) {
+                    menu = false; controller.panel = Panel.HISTORY
+                }
+                MenuRow(Strings.get("menu_downloads"), Icons.Filled.Download) {
+                    menu = false; controller.panel = Panel.DOWNLOADS
+                }
+                MenuDivider()
+                MenuRow(Strings.get("menu_clear_data"), Icons.Filled.DeleteSweep) { menu = false; onClearData() }
+                MenuRow(Strings.get("menu_settings"), Icons.Filled.Settings) {
+                    menu = false
+                    controller.openToolbarDestination(ToolbarDestination.SETTINGS)
+                }
+                MenuRow(Strings.get("dt_menu_about"), Icons.Filled.Info) {
+                    menu = false
+                    controller.openToolbarDestination(ToolbarDestination.ABOUT)
+                }
             }
         }
     }
 }
 
+/** Zoom out, reset, zoom in on one line; the menu stays open for it. */
+@Composable
+private fun ZoomRow(controller: BrowserController, tab: TabState) {
+    Row(
+        Modifier.fillMaxWidth().height(34.dp).padding(start = 14.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.ZoomIn, null, tint = SentinelMuted, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(13.dp))
+        Text(Strings.get("dt_zoom"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        SmallIconButton(Icons.Filled.Remove, Strings.get("dt_zoom_out"), tint = SentinelText, enabled = tab.hasPage) { controller.zoomOut(tab) }
+        SmallIconButton(Icons.Filled.Refresh, Strings.get("dt_zoom_reset"), tint = SentinelText, enabled = tab.hasPage) { controller.zoomReset(tab) }
+        SmallIconButton(Icons.Filled.Add, Strings.get("dt_zoom_in"), tint = SentinelText, enabled = tab.hasPage) { controller.zoomIn(tab) }
+    }
+}
+
 @Composable
 private fun OmniboxPill(controller: BrowserController, tab: TabState, modifier: Modifier) {
-    val focusManager = LocalFocusManager.current
-    val focusRequester = remember { FocusRequester() }
-    var text by remember(tab.id) { mutableStateOf(tab.url) }
-    var focused by remember(tab.id) { mutableStateOf(false) }
-    LaunchedEffect(tab.url, focused) {
-        if (!focused) text = tab.url
-    }
-    LaunchedEffect(controller.addressFocusTick) {
-        if (controller.addressFocusTick > 0) focusRequester.requestFocus()
-    }
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = SentinelContainer,
-        modifier = modifier.height(40.dp),
+    AddressPill(
+        tabId = tab.id,
+        url = tab.url,
+        focusTick = controller.addressFocusTick,
+        onSubmit = { controller.submitAddress(tab, it) },
+        modifier = modifier,
+        leading = { OmniboxIndicatorIcon(tab) },
     ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OmniboxIndicatorIcon(tab)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) {
-                if (text.isEmpty()) {
-                    Text(
-                        Strings.get("address_hint"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SentinelMuted,
-                        maxLines = 1,
-                    )
-                }
-                BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = SentinelText, fontSize = MaterialTheme.typography.bodyMedium.fontSize),
-                    cursorBrush = SolidColor(SentinelGreen),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = {
-                        controller.submitAddress(tab, text)
-                        focusManager.clearFocus()
-                    }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .onFocusChanged {
-                            focused = it.isFocused
-                            if (it.isFocused && text != tab.url) text = tab.url
-                        },
-                )
-            }
-            when (ChromeLogic.trailingFor(tab.loading, tab.hasPage, alwaysShow = false)) {
-                OmniboxTrailing.STOP -> IconButton(
-                    onClick = { controller.stop(tab) },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = Strings.get("stop"), modifier = Modifier.size(16.dp))
-                }
-                OmniboxTrailing.RELOAD -> IconButton(
-                    onClick = { controller.reload(tab) },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = Strings.get("reload"), modifier = Modifier.size(16.dp))
-                }
-                OmniboxTrailing.NONE -> Unit
-            }
+        when (ChromeLogic.trailingFor(tab.loading, tab.hasPage, alwaysShow = false)) {
+            OmniboxTrailing.STOP -> SmallIconButton(Icons.Filled.Close, Strings.get("stop")) { controller.stop(tab) }
+            OmniboxTrailing.RELOAD -> SmallIconButton(Icons.Filled.Refresh, Strings.get("reload")) { controller.reload(tab) }
+            OmniboxTrailing.NONE -> Unit
         }
     }
 }
@@ -683,10 +588,9 @@ private fun OmniboxPill(controller: BrowserController, tab: TabState, modifier: 
 @Composable
 private fun OmniboxIndicatorIcon(tab: TabState) {
     when (ChromeLogic.indicatorFor(tab.kind, tab.url)) {
-        OmniboxIndicator.TOR -> Text(
-            "TOR",
-            style = MaterialTheme.typography.labelSmall,
-            color = SentinelGreen,
+        OmniboxIndicator.TOR -> Icon(
+            Icons.Filled.VpnKey, contentDescription = "Tor",
+            modifier = Modifier.size(15.dp), tint = SentinelGreen,
         )
         OmniboxIndicator.SECURE -> Icon(
             Icons.Filled.Lock, contentDescription = null,
@@ -936,6 +840,7 @@ private fun CefViewport(controller: BrowserController, tab: TabState) {
     Box(Modifier.fillMaxSize().background(SentinelText.copy(alpha = 0f))) {
         if (engineReady) {
             SwingPanel(
+                background = SentinelBlack,
                 factory = { swingPanel },
                 modifier = Modifier.fillMaxSize(),
                 update = { controller.host.attach(tab.id, it) },
@@ -964,14 +869,10 @@ private fun CefViewport(controller: BrowserController, tab: TabState) {
 private fun HomeSurface(controller: BrowserController, tab: TabState) {
     val focusManager = LocalFocusManager.current
     var query by remember(tab.id) { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    HomeColumn {
         OgreLogoMark(
-            size = 120.dp,
-            corner = 28.dp,
+            size = 92.dp,
+            corner = 24.dp,
             reduced = controller.desktopSettings.reduceMotion,
             playOnce = true,
         )
@@ -1035,47 +936,40 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
             // sentence, quiet "Not now" and one emerald primary
             // action. Every Text is colored explicitly (this Column
             // paints its own background; see the 1.0.0 title bug).
-            Column(
-                Modifier.width(560.dp).clip(RoundedCornerShape(16.dp))
-                    .background(SentinelSurfaceVariant)
-                    .border(1.dp, SentinelContainerHigh, RoundedCornerShape(16.dp))
-                    .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
+            Row(
+                Modifier.width(Look.HomeWidth).clip(Look.CardShape)
+                    .background(Look.Bar)
+                    .border(1.dp, Look.Line, Look.CardShape)
+                    .padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Language, null, tint = SentinelGreen, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        Strings.get("home_default_browser_banner"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SentinelText,
-                    )
+                Icon(Icons.Filled.Language, null, tint = SentinelGreen, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    Strings.get("home_default_browser_banner"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SentinelText,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = {
+                    controller.desktopSettings.defaultBrowserBannerDismissed = true
+                    bannerDismissed = true
+                }) {
+                    Text(Strings.get("not_now"), style = MaterialTheme.typography.bodyMedium, color = SentinelMuted)
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
+                Button(
+                    onClick = {
+                        controller.defaultBrowser.setAsDefault()
+                        defaultStatus = controller.defaultBrowser.status()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SentinelGreen,
+                        contentColor = SentinelOnGreen,
+                    ),
+                    shape = RoundedCornerShape(percent = 50),
                 ) {
-                    TextButton(onClick = {
-                        controller.desktopSettings.defaultBrowserBannerDismissed = true
-                        bannerDismissed = true
-                    }) {
-                        Text(Strings.get("not_now"), style = MaterialTheme.typography.bodyMedium, color = SentinelMuted)
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Button(
-                        onClick = {
-                            controller.defaultBrowser.setAsDefault()
-                            defaultStatus = controller.defaultBrowser.status()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SentinelGreen,
-                            contentColor = SentinelOnGreen,
-                        ),
-                        shape = RoundedCornerShape(percent = 50),
-                    ) {
-                        Text(Strings.get("default_browser_set_short"), style = MaterialTheme.typography.titleMedium)
-                    }
+                    Text(Strings.get("default_browser_set_short"), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -1083,7 +977,8 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
         Surface(
             shape = RoundedCornerShape(50),
             color = SentinelContainer,
-            modifier = Modifier.width(560.dp).height(46.dp),
+            border = BorderStroke(1.dp, Look.Line),
+            modifier = Modifier.width(Look.HomeWidth).height(50.dp),
         ) {
             Row(
                 Modifier.padding(horizontal = 16.dp),
@@ -1123,7 +1018,7 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
         // surface carried through 1.2.0. Same four actions, same
         // order as the phone: New private tab / New Tor tab /
         // Favorites / History.
-        Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.width(Look.HomeWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HomeQuickActionTile(
                     icon = Icons.Filled.VisibilityOff,
@@ -1165,7 +1060,7 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
         val homeFavorites = controller.bookmarks.all
         if (!PrivacyRules.isEphemeral(tab.kind) && homeFavorites.isNotEmpty()) {
             Spacer(Modifier.height(20.dp))
-            Column(Modifier.width(560.dp)) {
+            Column(Modifier.width(Look.HomeWidth)) {
                 Text(
                     Strings.get("bookmarks_title"),
                     style = MaterialTheme.typography.titleMedium,
@@ -1209,6 +1104,20 @@ private fun HomeSurface(controller: BrowserController, tab: TabState) {
     }
 }
 
+/** Home of both windows: centered while it fits, scrolling when it does
+ *  not (at 300 % scaling the lower tiles used to be cut off). */
+@Composable
+internal fun HomeColumn(content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
+}
+
 @Composable
 private fun MessageSurface(title: String, body: String) {
     Column(
@@ -1226,30 +1135,10 @@ private fun MessageSurface(title: String, body: String) {
 
 @Composable
 private fun StatusBar(controller: BrowserController) {
-    val tab = controller.selectedTab
-    Surface(color = SentinelSurfaceVariant) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = controller.statusText.ifBlank { tab?.url ?: "" },
-                style = MaterialTheme.typography.labelSmall,
-                color = SentinelMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            val blocked = tab?.let { controller.shields.totalFor(it.id) } ?: 0
-            if (blocked > 0) {
-                Text(
-                    Strings.fmt("shields_blocked_total", blocked),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SentinelGreen,
-                )
-            }
-        }
-    }
+    val tab = controller.selectedTab ?: return
+    if (!tab.hasPage || controller.panel != Panel.NONE) return
+    val blocked = controller.shields.totalFor(tab.id)
+    StatusLine(controller.statusText, if (blocked > 0) Strings.fmt("shields_blocked_total", blocked) else null)
 }
 
 @Composable

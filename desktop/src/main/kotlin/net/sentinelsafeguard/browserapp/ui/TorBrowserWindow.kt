@@ -1,5 +1,6 @@
 package net.sentinelsafeguard.browserapp.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -42,7 +43,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,7 +50,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,10 +60,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.awt.SwingPanel
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -77,6 +74,7 @@ import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.tabs.TabState
 import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import net.sentinelsafeguard.browserapp.tor.TorWindowController
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelBlack
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainer
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelContainerHigh
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
@@ -150,74 +148,33 @@ private fun TorTabStrip(controller: TorWindowController) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(SentinelSurfaceVariant)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .background(Look.Strip)
+            .padding(start = 8.dp, end = 8.dp, top = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Tabs and + share all the room the status leaves over.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             tabs.forEach { tab ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (tab.id == selectedId) {
-                        SentinelContainerHigh
-                    } else {
-                        SentinelContainer
+                TabPill(
+                    title = tab.title.ifBlank {
+                        UrlLogic.hostOf(tab.url).ifBlank { Strings.get("tab_untitled") }
                     },
-                    modifier = Modifier.clickable { controller.selectTab(tab.id) },
-                ) {
-                    Row(
-                        Modifier.padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "TOR",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SentinelGreen,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = tab.title.ifBlank {
-                                UrlLogic.hostOf(tab.url)
-                                    .ifBlank { Strings.get("tab_untitled") }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (tab.id == selectedId) {
-                                SentinelText
-                            } else {
-                                SentinelMuted
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(140.dp),
-                        )
-                        IconButton(
-                            onClick = { controller.closeTab(tab.id) },
-                            modifier = Modifier.size(22.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                    }
-                }
+                    selected = tab.id == selectedId,
+                    onSelect = { controller.selectTab(tab.id) },
+                    onClose = { controller.closeTab(tab.id) },
+                    mark = { Icon(Icons.Filled.VpnKey, null, tint = SentinelGreen, modifier = Modifier.size(13.dp)) },
+                )
             }
         }
-        IconButton(
-            onClick = { controller.newTab() },
-            modifier = Modifier.size(34.dp),
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = Strings.get("menu_new_tab"),
-                tint = SentinelGreen,
-                modifier = Modifier.size(20.dp),
-            )
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.clip(RoundedCornerShape(50)).background(SentinelContainer)) {
+            SmallIconButton(Icons.Filled.Add, Strings.get("menu_new_tab"), icon = 18, tint = SentinelGreen) { controller.newTab() }
+        }
         }
         Spacer(Modifier.width(6.dp))
         Surface(
@@ -226,7 +183,7 @@ private fun TorTabStrip(controller: TorWindowController) {
         ) {
             Text(
                 text = Strings.get("tor_status_connected"),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = SentinelGreen,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             )
@@ -254,6 +211,7 @@ private fun TorOmniboxRow(controller: TorWindowController, onShields: () -> Unit
     Row(
         Modifier
             .fillMaxWidth()
+            .background(Look.Bar)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -334,26 +292,26 @@ private fun TorOmniboxRow(controller: TorWindowController, onShields: () -> Unit
                     tint = ChromeLogic.ToolbarIconTint,
                 )
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.width(240.dp)) {
                 // Exactly the three shared destinations, in the
                 // shared order (ChromeLogic.OverflowDestinations)
                 // — the Tor menu carries nothing else, as on the
                 // phone.
                 ChromeLogic.OverflowDestinations.forEach { destination ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                Strings.get(
-                                    when (destination) {
-                                        ToolbarDestination.FAVORITES -> "menu_bookmarks"
-                                        ToolbarDestination.SETTINGS -> "menu_settings"
-                                        ToolbarDestination.ABOUT -> "dt_menu_about"
-                                    },
-                                ),
-                            )
+                    MenuRow(
+                        Strings.get(
+                            when (destination) {
+                                ToolbarDestination.FAVORITES -> "menu_bookmarks"
+                                ToolbarDestination.SETTINGS -> "menu_settings"
+                                ToolbarDestination.ABOUT -> "dt_menu_about"
+                            },
+                        ),
+                        when (destination) {
+                            ToolbarDestination.FAVORITES -> Icons.Filled.Star
+                            ToolbarDestination.SETTINGS -> Icons.Filled.Settings
+                            ToolbarDestination.ABOUT -> Icons.Filled.Info
                         },
-                        onClick = { menu = false; onDestination(destination) },
-                    )
+                    ) { menu = false; onDestination(destination) }
                 }
             }
         }
@@ -366,83 +324,18 @@ private fun TorOmniboxPill(
     tab: TabState,
     modifier: Modifier,
 ) {
-    val focusManager = LocalFocusManager.current
-    val focusRequester = remember { FocusRequester() }
-    var text by remember(tab.id) { mutableStateOf(tab.url) }
-    var focused by remember(tab.id) { mutableStateOf(false) }
-    LaunchedEffect(tab.url, focused) {
-        if (!focused) text = tab.url
-    }
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = SentinelContainer,
-        modifier = modifier.height(40.dp),
+    AddressPill(
+        tabId = tab.id,
+        url = tab.url,
+        focusTick = 0,
+        onSubmit = { controller.submitAddress(tab, it) },
+        modifier = modifier,
+        leading = { Icon(Icons.Filled.VpnKey, "Tor", tint = SentinelGreen, modifier = Modifier.size(15.dp)) },
     ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "TOR",
-                style = MaterialTheme.typography.labelSmall,
-                color = SentinelGreen,
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) {
-                if (text.isEmpty()) {
-                    Text(
-                        Strings.get("address_hint"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SentinelMuted,
-                        maxLines = 1,
-                    )
-                }
-                BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = SentinelText,
-                        fontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                    ),
-                    cursorBrush = SolidColor(SentinelGreen),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = {
-                        controller.submitAddress(tab, text)
-                        focusManager.clearFocus()
-                    }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .onFocusChanged {
-                            focused = it.isFocused
-                            if (it.isFocused && text != tab.url) text = tab.url
-                        },
-                )
-            }
-            when (ChromeLogic.trailingFor(tab.loading, tab.hasPage, alwaysShow = false)) {
-                OmniboxTrailing.STOP -> IconButton(
-                    onClick = { controller.stop(tab) },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = Strings.get("stop"),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                OmniboxTrailing.RELOAD -> IconButton(
-                    onClick = { controller.reload(tab) },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = Strings.get("reload"),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                OmniboxTrailing.NONE -> Unit
-            }
+        when (ChromeLogic.trailingFor(tab.loading, tab.hasPage, alwaysShow = false)) {
+            OmniboxTrailing.STOP -> SmallIconButton(Icons.Filled.Close, Strings.get("stop")) { controller.stop(tab) }
+            OmniboxTrailing.RELOAD -> SmallIconButton(Icons.Filled.Refresh, Strings.get("reload")) { controller.reload(tab) }
+            OmniboxTrailing.NONE -> Unit
         }
     }
 }
@@ -604,7 +497,7 @@ private fun TorShieldsPanel(controller: TorWindowController, tab: TabState) {
                     color = SentinelMuted,
                 )
             }
-            Switch(
+            OgreSwitch(
                 checked = controller.protectionOn(tab),
                 onCheckedChange = { controller.setProtection(tab, it) },
             )
@@ -760,6 +653,7 @@ private fun TorCefViewport(controller: TorWindowController, tab: TabState) {
     Box(Modifier.fillMaxSize()) {
         if (engineReady) {
             SwingPanel(
+                background = SentinelBlack,
                 factory = { swingPanel },
                 modifier = Modifier.fillMaxSize(),
                 update = { controller.host.attach(tab.id, it) },
@@ -788,14 +682,10 @@ private fun TorCefViewport(controller: TorWindowController, tab: TabState) {
 private fun TorHomeSurface(controller: TorWindowController, tab: TabState) {
     val focusManager = LocalFocusManager.current
     var query by remember(tab.id) { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    HomeColumn {
         OgreLogoMark(
-            size = 120.dp,
-            corner = 28.dp,
+            size = 92.dp,
+            corner = 24.dp,
             reduced = controller.desktopSettings.reduceMotion,
             playOnce = true,
         )
@@ -815,7 +705,8 @@ private fun TorHomeSurface(controller: TorWindowController, tab: TabState) {
         Surface(
             shape = RoundedCornerShape(50),
             color = SentinelContainer,
-            modifier = Modifier.width(560.dp).height(46.dp),
+            border = BorderStroke(1.dp, Look.Line),
+            modifier = Modifier.width(Look.HomeWidth).height(50.dp),
         ) {
             Row(
                 Modifier.padding(horizontal = 16.dp),
@@ -868,7 +759,7 @@ private fun TorHomeSurface(controller: TorWindowController, tab: TabState) {
         // History tile (Tor tabs write no history — there is
         // nothing honest to show) and no New private tab tile
         // (not a Tor-space concept).
-        Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.width(Look.HomeWidth), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HomeQuickActionTile(
                     icon = Icons.Filled.VpnKey,
@@ -909,30 +800,10 @@ private fun TorHomeSurface(controller: TorWindowController, tab: TabState) {
 
 @Composable
 private fun TorStatusBar(controller: TorWindowController) {
-    val tab = controller.selectedTab
-    Surface(color = SentinelSurfaceVariant) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = controller.statusText.ifBlank { tab?.url ?: "" },
-                style = MaterialTheme.typography.labelSmall,
-                color = SentinelMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            val blocked = tab?.let { controller.shields.totalFor(it.id) } ?: 0
-            if (blocked > 0) {
-                Text(
-                    Strings.fmt("shields_blocked_total", blocked),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SentinelGreen,
-                )
-            }
-        }
-    }
+    val tab = controller.selectedTab ?: return
+    if (!tab.hasPage) return
+    val blocked = controller.shields.totalFor(tab.id)
+    StatusLine(controller.statusText, if (blocked > 0) Strings.fmt("shields_blocked_total", blocked) else null)
 }
 
 @Composable

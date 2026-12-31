@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +28,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -42,11 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -75,6 +77,7 @@ import org.jetbrains.skia.Image as SkiaImage
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelGreen
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelMuted
 import net.sentinelsafeguard.browserapp.ui.theme.SentinelSectionLabel
+import net.sentinelsafeguard.browserapp.ui.theme.SentinelText
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -128,25 +131,21 @@ private fun PanelShell(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { controller.panel = Panel.NONE }) {
-                Icon(Icons.Filled.Close, contentDescription = Strings.get("close"))
-            }
-        }
-        HorizontalDivider()
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.widthIn(max = Look.PanelWidth).fillMaxWidth().padding(top = 18.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.weight(1f))
+                SmallIconButton(Icons.Filled.Close, Strings.get("close"), size = 34, icon = 20, tint = SentinelText) {
+                    controller.panel = Panel.NONE
+                }
+            }
             content()
         }
     }
@@ -175,11 +174,7 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
         return
     }
     val total = controller.shields.totalFor(tab.id)
-    Text(
-        Strings.get("shields_blocked_label"),
-        style = SentinelSectionLabel,
-        color = SentinelMuted,
-    )
+    PanelCard(Strings.get("shields_blocked_label")) {
     Text(
         Strings.fmt("shields_blocked_total", total),
         style = MaterialTheme.typography.headlineMedium,
@@ -230,7 +225,8 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
         NoteText(Strings.get("dt_shields_cosmetic_note"))
     }
     NoteText(Strings.get("shields_counts_note"))
-    HorizontalDivider()
+    }
+    PanelCard {
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -256,15 +252,17 @@ private fun ShieldsPanel(controller: BrowserController, tab: TabState) {
                 )
             }
         }
-        Switch(
+        OgreSwitch(
             checked = controller.protectionOn(tab),
             onCheckedChange = { controller.setProtection(tab, it) },
         )
     }
-    HorizontalDivider()
+    }
+    PanelCard {
     NoteText(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size), "%,d".format(FilterRules.ruleCount), "%,d".format(CosmeticRules.totalCompiledRows)))
     NoteText(Strings.get("dt_cookies_note"))
     NoteText(Strings.get("dt_https_note"))
+    }
 }
 
 // -- favorites / history ---------------------------------------------------
@@ -280,11 +278,16 @@ fun FavoritesTabStrip(
     selected: FavoritesTab,
     onSelect: (FavoritesTab) -> Unit,
 ) {
-    TabRow(selectedTabIndex = ChromeLogic.FavoritesTabs.indexOf(selected)) {
+    TabRow(
+        selectedTabIndex = ChromeLogic.FavoritesTabs.indexOf(selected),
+        containerColor = Color.Transparent,
+        divider = { HorizontalDivider(color = Look.Line) },
+    ) {
         ChromeLogic.FavoritesTabs.forEach { tab ->
             Tab(
                 selected = tab == selected,
                 onClick = { onSelect(tab) },
+                unselectedContentColor = SentinelMuted,
                 text = {
                     Text(
                         Strings.get(
@@ -403,7 +406,7 @@ private fun UserFavoritesPanel(controller: BrowserController) {
     val groups = items.groupBy { it.folder }
         .toSortedMap(compareBy<String> { it.isNotEmpty() }.thenBy { it.lowercase() })
     groups.forEach { (folder, favs) ->
-        SectionTitle(folder.ifBlank { Strings.get("dt_favorites_unfiled") })
+        PanelCard(folder.ifBlank { Strings.get("dt_favorites_unfiled") }) {
         favs.forEach { bookmark ->
             Row(
                 Modifier
@@ -431,9 +434,10 @@ private fun UserFavoritesPanel(controller: BrowserController) {
                     controller.bookmarks.remove(bookmark.url)
                     tick++
                 }) {
-                    Icon(Icons.Filled.Delete, contentDescription = Strings.get("remove"), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Filled.Delete, contentDescription = Strings.get("remove"), tint = SentinelMuted, modifier = Modifier.size(18.dp))
                 }
             }
+        }
         }
     }
 }
@@ -453,6 +457,7 @@ private fun HistoryPanel(controller: BrowserController) {
             }
         }
         val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+        PanelCard {
         items.forEach { entry ->
             Column(
                 Modifier
@@ -475,10 +480,11 @@ private fun HistoryPanel(controller: BrowserController) {
                 )
                 Text(
                     format.format(Date(entry.visitedAtMs)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SentinelMuted,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = SentinelMuted.copy(alpha = 0.75f),
                 )
             }
+        }
         }
     }
     if (confirmClear) {
@@ -527,6 +533,7 @@ private fun DownloadsPanel(controller: BrowserController) {
         NoteText(Strings.get("downloads_empty"))
         return
     }
+    PanelCard {
     items.forEach { record ->
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text(record.fileName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -592,6 +599,7 @@ private fun DownloadsPanel(controller: BrowserController) {
             }
         }
     }
+    }
 }
 
 private fun humanBytes(bytes: Long): String {
@@ -612,12 +620,15 @@ private fun humanBytes(bytes: Long): String {
 private fun SettingsPanel(controller: BrowserController) {
     var tick by remember { mutableIntStateOf(0) }
     @Suppress("UNUSED_EXPRESSION") tick
-    SectionTitle(Strings.get("settings_search_section"))
+    PanelCard(Strings.get("settings_search_section")) {
     Text(Strings.get("settings_search_label"), style = MaterialTheme.typography.bodyMedium, color = SentinelMuted)
+    Column {
     SearchEngine.entries.forEach { engine ->
         Row(
             Modifier
                 .fillMaxWidth()
+                .height(38.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .clickable {
                     controller.settings.searchEngine = engine
                     tick++
@@ -644,11 +655,12 @@ private fun SettingsPanel(controller: BrowserController) {
             )
         }
     }
-    HorizontalDivider()
-    SectionTitle(Strings.get("settings_general_section"))
+    }
+    }
+    PanelCard(Strings.get("settings_general_section")) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(Strings.get("settings_clear_on_exit"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(
+        OgreSwitch(
             checked = controller.settings.clearOnExit,
             onCheckedChange = {
                 controller.setClearOnExit(it)
@@ -661,7 +673,7 @@ private fun SettingsPanel(controller: BrowserController) {
             Text(Strings.get("dt_settings_reduce_motion"), style = MaterialTheme.typography.bodyLarge)
             NoteText(Strings.get("dt_settings_reduce_motion_body"))
         }
-        Switch(
+        OgreSwitch(
             checked = controller.desktopSettings.reduceMotion,
             onCheckedChange = {
                 controller.desktopSettings.reduceMotion = it
@@ -669,11 +681,11 @@ private fun SettingsPanel(controller: BrowserController) {
             },
         )
     }
-    HorizontalDivider()
-    SectionTitle(Strings.get("settings_site_compat_section"))
+    }
+    PanelCard(Strings.get("settings_site_compat_section")) {
     NoteText(Strings.get("dt_settings_site_compat_body"))
-    HorizontalDivider()
-    SectionTitle(Strings.get("tor_settings_section"))
+    }
+    PanelCard(Strings.get("tor_settings_section")) {
     Text(torStatusLabel(controller), style = MaterialTheme.typography.bodyLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         when (controller.tor.state.status) {
@@ -691,8 +703,8 @@ private fun SettingsPanel(controller: BrowserController) {
             Text(Strings.get("tor_connections_title"))
         }
     }
-    HorizontalDivider()
-    SectionTitle(Strings.get("dt_default_browser_section"))
+    }
+    PanelCard(Strings.get("dt_default_browser_section")) {
     var defaultStatus by remember { mutableStateOf(controller.defaultBrowser.status()) }
     var defaultNote by remember { mutableStateOf("") }
     Text(
@@ -727,10 +739,11 @@ private fun SettingsPanel(controller: BrowserController) {
         }) { Text(Strings.get("dt_default_set_action")) }
     }
     if (defaultNote.isNotBlank()) NoteText(defaultNote)
-    HorizontalDivider()
-    SectionTitle(Strings.get("settings_about_section"))
+    }
+    PanelCard(Strings.get("settings_about_section")) {
     OutlinedButton(onClick = { controller.panel = Panel.ABOUT }) {
         Text(Strings.get("dt_menu_about"))
+    }
     }
 }
 
@@ -771,12 +784,12 @@ private fun AboutPanel(controller: BrowserController) {
         Spacer(Modifier.height(6.dp))
         Text(Strings.get("home_title"), style = MaterialTheme.typography.headlineSmall)
         Text(
-            Strings.fmt("dt_about_version", "1.6.2"),
+            Strings.fmt("dt_about_version", "1.7.0"),
             style = MaterialTheme.typography.bodyMedium,
             color = SentinelMuted,
         )
     }
-    Spacer(Modifier.height(8.dp))
+    PanelCard {
     AboutRow(Strings.fmt("dt_about_engine", "152.0.7977.83", "152.0.6"))
     AboutRow(Strings.fmt("dt_shields_engine_note", "%,d".format(Blocklist.size), "%,d".format(FilterRules.ruleCount), "%,d".format(CosmeticRules.totalCompiledRows)))
     AboutRow(Strings.get("dt_about_no_etp"))
@@ -787,10 +800,10 @@ private fun AboutPanel(controller: BrowserController) {
     AboutRow(Strings.fmt("dt_about_tor", "0.4.9.16"))
     AboutRow(Strings.get("dt_about_webrtc_tor"))
     AboutRow(Strings.fmt("dt_about_data", controller.dirs.root.absolutePath))
-    HorizontalDivider()
-    SectionTitle(Strings.get("dt_shortcuts_title"))
+    }
+    PanelCard(Strings.get("dt_shortcuts_title")) {
     NoteText(Strings.get("dt_shortcuts_body"))
-    HorizontalDivider()
+    }
     Text(
         Strings.get("dt_about_copyright"),
         style = MaterialTheme.typography.bodySmall,

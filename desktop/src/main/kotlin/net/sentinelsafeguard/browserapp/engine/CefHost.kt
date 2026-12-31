@@ -361,6 +361,26 @@ open class CefHost(
         const val PRELOADING_PREF = "net.network_prediction_options"
         const val PRELOADING_NEVER = 2
 
+        /** Switches that keep the engine from contacting anyone
+         *  on its own. */
+        internal val QUIET_ENGINE = arrayOf(
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-domain-reliability",
+            "--disable-sync",
+            "--disable-default-apps",
+            "--no-pings",
+            // Google's clock, its AI-search check, and a connection
+            // to the default search engine before anyone searched.
+            "--disable-features=NetworkTimeServiceQuerying,AimEnabled," +
+                "AimServerEligibilityEnabled,PreconnectToSearch",
+            // Chromium asks this address which Google accounts are
+            // signed in, and has no switch for it. Nowhere is an
+            // address too; signing in on Google's own pages does
+            // not use it.
+            "--gaia-url=https://0.0.0.0/",
+        )
+
         /** How long a private tab may wait for its context. */
         private const val PRIVATE_WAIT_MS = 15_000
     }
@@ -399,6 +419,10 @@ open class CefHost(
                 builder.setMirrors(emptyList())
                 builder.setInstallDir(config.jcefDir)
                 builder.addJcefArgs("--no-first-run")
+                // Chromium's own calls home: component and variation
+                // updates, sync, reports. Nobody asked for them, and
+                // through 1.6.2 they went out seconds after a start.
+                builder.addJcefArgs(*QUIET_ENGINE)
                 // The Tor child's one and only network route:
                 // the whole process is pinned to the daemon's
                 // SOCKS port by command line (no preferences —

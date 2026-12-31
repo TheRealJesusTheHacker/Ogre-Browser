@@ -28,7 +28,7 @@ plugins {
 // ---------------------------------------------------------------------------
 
 group = "net.sentinelsafeguard.browserapp"
-version = "1.6.2"
+version = "1.7.0"
 
 val jcefVersion = "jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
 
@@ -443,6 +443,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.8.1")
     implementation("org.json:json:20240303")
+    // One Windows call, for the title bar color (DarkFrame).
+    implementation("net.java.dev.jna:jna:5.15.0")
     // The desktop engine: Chromium Embedded Framework via JCEF.
     // jcefmaven's builder extracts the natives from the classpath
     // bundle below into the per-user install dir at first run —
@@ -505,7 +507,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Exe)
             packageName = "ogre-browser"
-            packageVersion = "1.6.2"
+            packageVersion = "1.7.0"
             description = "Ogre Browser — privacy-first desktop browser from Sentinel Safeguard LLC"
             vendor = "Sentinel Safeguard LLC"
             // The package icon is the PHONE launcher icon (green
