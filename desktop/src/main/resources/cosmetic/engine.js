@@ -14,13 +14,20 @@
 //    cumulative per-frame total through cefQuery;
 //  - any evaluation error drops the element from consideration —
 //    the engine never hides what it could not evaluate.
+//
+// It never puts anything into a document that has no root element
+// yet. At load start the parser may not have made <html>; a <style>
+// added then BECOMES the root, the parser's own <html> has nowhere
+// to go, and the tab stays white (every now and then in 1.5.0 to
+// 1.6.1). whenRooted() waits for <html> instead: its observer
+// runs before the page's first script and before the first paint.
 (function () {
   var NONCE = __NONCE__;
   var CSSN = __CSSN__;
   if (window.__ogreCos && window.__ogreCos.nonce === NONCE) return;
   var st = {
     nonce: NONCE, cssChunks: [], proc: null, started: false,
-    hidden: new Set(), obs: null, styleEl: null
+    hidden: new Set(), obs: null, styleEl: null, wait: null
   };
   window.__ogreCos = st;
 
@@ -29,11 +36,22 @@
     if (kind === 0) st.cssChunks.push(s); else st.proc = s;
     if (!st.started && st.cssChunks.length >= CSSN && st.proc !== null) {
       st.started = true;
-      applyAll();
+      whenRooted(applyAll);
     }
   };
 
+  function whenRooted(run) {
+    if (document.documentElement) { run(); return; }
+    st.wait = new MutationObserver(function () {
+      if (!document.documentElement) return;
+      st.wait.disconnect(); st.wait = null;
+      if (window.__ogreCos === st) run();
+    });
+    st.wait.observe(document, { childList: true });
+  }
+
   window.__ogreCosDisable = function () {
+    if (st.wait) { try { st.wait.disconnect(); } catch (e) {} st.wait = null; }
     if (st.obs) { try { st.obs.disconnect(); } catch (e) {} st.obs = null; }
     if (st.styleEl) { try { st.styleEl.remove(); } catch (e) {} st.styleEl = null; }
     if (window.__ogreCos === st) window.__ogreCos = null;
@@ -330,7 +348,7 @@
       var el = document.createElement('style');
       el.id = '__ogre_cosmetic__';
       el.textContent = css;
-      (document.documentElement || document).appendChild(el);
+      document.documentElement.appendChild(el);
       st.styleEl = el;
     }
     var rules = [];
@@ -349,13 +367,11 @@
         if (timer) return;
         timer = setTimeout(function () { timer = null; pass(); }, 250);
       });
-      if (document.documentElement) {
-        obs.observe(document.documentElement, {
-          childList: true, subtree: true, attributes: true,
-          attributeFilter: ['class', 'id', 'style']
-        });
-        st.obs = obs;
-      }
+      obs.observe(document.documentElement, {
+        childList: true, subtree: true, attributes: true,
+        attributeFilter: ['class', 'id', 'style']
+      });
+      st.obs = obs;
     }
     var settle = function () { setTimeout(countCssHidden, 600); };
     if (document.readyState === 'complete') settle();

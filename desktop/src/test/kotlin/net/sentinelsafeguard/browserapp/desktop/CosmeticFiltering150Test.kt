@@ -229,6 +229,21 @@ class CosmeticFiltering150Test {
         assertTrue(engine.contains("document.evaluate"))
     }
 
+    /** A <style> added before the parser made <html> becomes the
+     *  document's root and the page never appears. */
+    @Test
+    fun engineNeverBecomesTheRootOfThePage() {
+        val engine = javaClass.getResourceAsStream("/cosmetic/engine.js")!!
+            .bufferedReader().readLines()
+            .filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+        assertFalse(Regex("documentElement\\s*\\|\\|").containsMatchIn(engine))
+        assertFalse(Regex("\\bdocument\\.(append|prepend|appendChild|insertBefore)\\b").containsMatchIn(engine))
+        // Everything that touches the page starts behind the wait.
+        assertTrue(engine.contains("whenRooted(applyAll);"))
+        assertEquals(1, Regex("(?<!function )\\bapplyAll\\b").findAll(engine).count())
+        assertTrue(engine.contains("st.wait.observe(document, { childList: true });"))
+    }
+
     // -- counts sink -----------------------------------------------------
 
     @Test
