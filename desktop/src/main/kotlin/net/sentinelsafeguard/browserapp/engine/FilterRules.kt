@@ -102,7 +102,7 @@ object FilterRules {
 
     /** The generator's pattern for a separator ("^" in the lists).
      *  It ends most rules, so the stored form is one byte. */
-    private const val SEPARATOR = "(?:[^a-zA-Z0-9_\\-.%]|$)"
+    internal const val SEPARATOR = "(?:[^a-zA-Z0-9_\\-.%]|$)"
     private val SEPARATOR_BYTES = SEPARATOR.toByteArray()
     private const val SEP: Byte = 1
     private const val TAB = '\t'.code.toByte()

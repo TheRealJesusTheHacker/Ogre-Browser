@@ -659,7 +659,11 @@ class BrowserController(
     fun setProtection(tab: TabState, on: Boolean) {
         if (tab.kind == TabKind.NORMAL) {
             val host = UrlLogic.hostOf(tab.url)
-            if (host.isNotBlank()) siteSettings.setTrackingProtection(host, on)
+            if (host.isNotBlank()) {
+                siteSettings.setTrackingProtection(host, on)
+                unprotected = sitesWithShieldsOff()
+                this.host.protectionChanged()
+            }
         } else {
             uiFor(tab.id).protectionOverride = on
         }
@@ -998,6 +1002,14 @@ class BrowserController(
         val tab = tabStore.tabs.firstOrNull { it.id == tabId } ?: return true
         return protectionOn(tab)
     }
+
+    /** Read on the engine's threads, so never changed in place. */
+    @Volatile private var unprotected = sitesWithShieldsOff()
+
+    private fun sitesWithShieldsOff(): Set<String> =
+        siteSettings.allOverrides().filterValues { it.trackingProtection == false }.keys
+
+    override fun unprotectedSites(): Set<String> = unprotected
 
     override fun onPopup(sourceTabId: String, targetUrl: String) {
         onEdt {

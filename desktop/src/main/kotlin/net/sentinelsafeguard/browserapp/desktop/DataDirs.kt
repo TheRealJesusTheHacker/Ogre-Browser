@@ -18,6 +18,9 @@ class DataDirs private constructor(val root: File) {
     /** CEF root cache dir (the normal context's on-disk storage). */
     val cefRoot: File = File(root, "cef")
 
+    /** Chromium's own rules for WebSockets (engine/SocketShield). */
+    val shieldsDir: File = File(root, "shields")
+
     /** Where the bundled Chromium engine is extracted on first run. */
     val jcefDir: File = File(root, "jcef")
 
