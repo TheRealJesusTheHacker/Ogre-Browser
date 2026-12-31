@@ -198,6 +198,9 @@ jobs:
       - name: Install it and open a page
         run: |
           set -euo pipefail
+          # Every desktop has this folder; the bare runner does not,
+          # and the package adds its menu entry there.
+          sudo mkdir -p /usr/share/desktop-directories
           sudo apt-get install -y ./out/*.deb xvfb
           APP="$(dpkg -L ogre-browser | grep '/bin/' | sed -n 1p)"
           test -x "$APP"

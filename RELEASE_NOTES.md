@@ -10,7 +10,7 @@ Same look. The engine stays Chromium 152. Android stays at version 1.4.0.
 ### Fixed
 - **Blank tabs.** A page could stay white with its address as the title, because the ad-hiding script sometimes ran before the page existed.
 - **Blank Tor tabs.** When several Tor tabs opened together, only the first one loaded.
-- **Private tabs that wrongly said isolation failed**, after another private tab was closed quickly or opened about 15 seconds earlier.
+- **Private tabs on Windows.** They could refuse every page with "could not be given its own isolated storage", because the setup behind them never started. The same message could also appear after another private tab was closed quickly or opened about 15 seconds earlier.
 - **Saving on Windows.** History, favorites, settings and the tab session kept their first save and refused the later ones.
 - **Tor session cleanup.** After a crashed Tor window its session folder could stay on disk until the next start. The wipe now keeps trying for a few seconds.
 - **Hard to read text** in Settings, History, Favorites, Shields and About.

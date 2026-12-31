@@ -2,6 +2,8 @@ package net.sentinelsafeguard.browserapp.desktop
 
 import net.sentinelsafeguard.browserapp.engine.CreationGuard
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.awt.event.ActionEvent
 import javax.swing.Timer
@@ -48,6 +50,20 @@ class CreationGuardTest {
         guard.cancelled = true
         ticks(3)
         assertEquals(0, asked)
+    }
+
+    /** The window behind a private tab is never painted on Windows,
+     *  and only a paint starts JCEF's timer. */
+    @Test
+    fun startAsksWithoutAPaintAndOnlyOnce() {
+        guard.start()
+        assertTrue(timer.isRunning)
+        timer.stop()
+        ticks(1)
+        assertEquals(1, asked)
+        timer.stop()
+        guard.start()
+        assertFalse(timer.isRunning)
     }
 
     @Test

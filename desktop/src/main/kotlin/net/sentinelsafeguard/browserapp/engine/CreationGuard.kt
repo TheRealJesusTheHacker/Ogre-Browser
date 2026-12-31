@@ -48,6 +48,13 @@ internal class CreationGuard(
         timer.addActionListener(this)
     }
 
+    /** Asks for the browser now. JCEF starts its timer only from
+     *  the first paint, and a window that is never painted (the
+     *  off-screen one behind a private tab) would wait for ever. */
+    fun start() {
+        if (!asked) timer.restart()
+    }
+
     override fun actionPerformed(e: ActionEvent) {
         if (!created) {
             // Off screen there is no window to put it in; painting

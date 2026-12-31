@@ -725,6 +725,9 @@ open class CefHost(
                 frame.add(component, BorderLayout.CENTER)
                 frame.isVisible = true
                 bootstrapFrame = frame
+                // Windows never paints this window, and JCEF waits
+                // for a paint: without this no private tab opened.
+                creating[browser]?.start() ?: component.repaint()
             }
         } catch (e: Exception) {
             failAllPendingPrivate()
