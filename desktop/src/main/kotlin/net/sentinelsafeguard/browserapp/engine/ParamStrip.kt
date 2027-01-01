@@ -48,7 +48,7 @@ object ParamStrip {
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
             return null
         }
-        val host = net.sentinelsafeguard.browserapp.tabs.UrlLogic.hostOf(url)
+        val host = RequestHost.of(url)
         if (host.isEmpty() || host.endsWith(".onion") || isLocal(host)) {
             return null
         }

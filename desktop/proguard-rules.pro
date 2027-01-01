@@ -81,6 +81,12 @@
     native <methods>;
 }
 
+# JNA finds its own classes, and the methods of a library
+# interface, by name (DarkFrame).
+-keep class com.sun.jna.** { *; }
+-keep interface * extends com.sun.jna.Library { *; }
+-dontwarn com.sun.jna.**
+
 # The class names StartupPreload reads ahead: rewritten along with
 # the classes, should a release build ever rename them.
 -adaptresourcefilecontents startup-classes.txt

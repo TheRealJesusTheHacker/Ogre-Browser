@@ -295,10 +295,19 @@ against the Tor Project's published sum.
   Tor window. A page could use it to reach a listed host past the
   handlers that decide requests.
 
-Known limit: two kinds of request do not pass those handlers.
-WebSocket connections are not judged in any tab, and what a
-service worker or shared worker asks for is judged in private
-tabs only.
+Two kinds of request do not pass those handlers. What a service
+worker or shared worker asks for in a normal tab is judged where
+Chromium asks who serves an address (`WorkerRequests` in
+`CefHost.kt`), by the same rules, and refused there. WebSocket and
+WebTransport connections are refused by Chromium itself, from rules
+written into the profile out of the same lists
+(`SocketShield.kt`): a small extension with two rule files and no
+script that runs by itself, which no page can load or ask.
+
+Known limit: a WebSocket still reaches a listed host from a private
+tab, from the Tor window, and in a normal tab when a service worker
+or shared worker opens it. The Tor window does not judge worker
+requests either. Blocked worker requests are not counted for a tab.
 
 Known limit: Chromium is not told when a tab is in the
 background. JCEF's call for it does nothing on Windows and

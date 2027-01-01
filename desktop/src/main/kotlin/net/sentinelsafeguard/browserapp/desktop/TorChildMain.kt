@@ -1,5 +1,6 @@
 package net.sentinelsafeguard.browserapp.desktop
 
+import androidx.compose.runtime.remember
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import net.sentinelsafeguard.browserapp.data.JsonFile
@@ -91,6 +92,7 @@ object TorChildMain {
                 title = "Ogre Browser — Tor",
                 icon = windowIcon(),
             ) {
+                remember { DarkFrame.install(window) }
                 controller.frameProvider = { window }
                 // Window first, engine second, as in the main
                 // window. The proxy was verified above and the

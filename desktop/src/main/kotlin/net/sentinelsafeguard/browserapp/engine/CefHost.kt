@@ -9,7 +9,6 @@ import net.sentinelsafeguard.browserapp.desktop.DefaultBrowserLogic
 import net.sentinelsafeguard.browserapp.desktop.OsKind
 import net.sentinelsafeguard.browserapp.desktop.StartupPhase
 import net.sentinelsafeguard.browserapp.tabs.TabKind
-import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import org.cef.CefApp
 import org.cef.CefClient
 import org.cef.CefSettings
@@ -23,6 +22,7 @@ import org.cef.callback.CefCallback
 import org.cef.callback.CefDownloadItem
 import org.cef.callback.CefDownloadItemCallback
 import org.cef.callback.CefQueryCallback
+import org.cef.callback.CefSchemeHandlerFactory
 import org.cef.handler.CefCookieAccessFilter
 import org.cef.handler.CefCookieAccessFilterAdapter
 import org.cef.handler.CefDisplayHandlerAdapter
@@ -35,6 +35,8 @@ import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.handler.CefMessageRouterHandlerAdapter
 import org.cef.handler.CefRequestContextHandlerAdapter
 import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.handler.CefResourceHandler
+import org.cef.handler.CefResourceHandlerAdapter
 import org.cef.handler.CefResourceRequestHandler
 import org.cef.handler.CefResourceRequestHandlerAdapter
 import org.cef.misc.BoolRef
@@ -141,6 +143,10 @@ interface CefHostEvents {
      *  blocked requests: sinks keep it out of ShieldCounts. */
     fun onCosmeticHidden(tabId: String, count: Int) {}
     fun isProtectionOn(tabId: String): Boolean
+
+    /** The hosts whose Shields the user has switched off, for
+     *  requests that belong to no tab. Called on any thread. */
+    fun unprotectedSites(): Set<String> = emptySet()
     fun onPopup(sourceTabId: String, targetUrl: String)
     fun onAuth(tabId: String, host: String, realm: String, callback: CefAuthCallback)
     fun onShortcut(tabId: String, action: ShortcutAction)
@@ -181,6 +187,9 @@ data class EngineConfig(
     /** Non-null ONLY in the Tor child process: the engine-wide
      *  proxy switch value ("socks5://127.0.0.1:<port>"). */
     val proxyServer: String?,
+    /** Where the WebSocket rules are kept (SocketShield), or null
+     *  for an engine without them. The Tor child has none. */
+    val socketShieldDir: File? = null,
 ) {
     val torChild: Boolean get() = proxyServer != null
 
@@ -190,6 +199,7 @@ data class EngineConfig(
             cefRoot = dirs.cefRoot,
             cefLog = dirs.cefLog,
             proxyServer = null,
+            socketShieldDir = dirs.shieldsDir,
         )
 
         fun torChild(dirs: DataDirs, socksPort: Int): EngineConfig = EngineConfig(
@@ -361,8 +371,54 @@ open class CefHost(
         const val PRELOADING_PREF = "net.network_prediction_options"
         const val PRELOADING_NEVER = 2
 
+        /** Switches that keep the engine from contacting anyone
+         *  on its own. */
+        internal val QUIET_ENGINE = arrayOf(
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-domain-reliability",
+            "--disable-sync",
+            "--disable-default-apps",
+            "--no-pings",
+            // Chromium asks this address which Google accounts are
+            // signed in, and has no switch for it. Nowhere is an
+            // address too; signing in on Google's own pages does
+            // not use it.
+            "--gaia-url=https://0.0.0.0/",
+        )
+
+        /** Google's clock, its AI-search check, and a connection to
+         *  the default search engine before anyone searched. */
+        private const val QUIET_FEATURES = "NetworkTimeServiceQuerying,AimEnabled," +
+            "AimServerEligibilityEnabled,PreconnectToSearch"
+
+        /** Chromium listens to the last --disable-features only, so
+         *  whatever else needs one belongs in here. [shield] is the
+         *  extension folder to load, if any. */
+        internal fun featureSwitches(shield: File?): Array<String> =
+            if (shield == null) {
+                arrayOf("--disable-features=$QUIET_FEATURES")
+            } else {
+                arrayOf(
+                    "--disable-features=$QUIET_FEATURES,DisableLoadExtensionCommandLineSwitch",
+                    "--load-extension=${shield.absolutePath}",
+                    // Chromium reports an extension it cannot load
+                    // in a message box, and does not start before
+                    // someone has closed it.
+                    "--noerrdialogs",
+                )
+            }
+
+        /** How long the page that applies the sites may take. */
+        private const val APPLY_WAIT_MS = 10_000
+
         /** How long a private tab may wait for its context. */
         private const val PRIVATE_WAIT_MS = 15_000
+
+        /** What else a worker's XHR may have been in its page. */
+        private val PASSED_ON = FilterRules.ReqType.values().filter {
+            it != FilterRules.ReqType.XHR && it != FilterRules.ReqType.WEBSOCKET
+        }
     }
 
     // -- lifecycle -----------------------------------------------------------
@@ -399,6 +455,14 @@ open class CefHost(
                 builder.setMirrors(emptyList())
                 builder.setInstallDir(config.jcefDir)
                 builder.addJcefArgs("--no-first-run")
+                // Chromium's own calls home: component and variation
+                // updates, sync, reports. Nobody asked for them, and
+                // through 1.6.2 they went out seconds after a start.
+                builder.addJcefArgs(*QUIET_ENGINE)
+                val sitesOff = events.unprotectedSites()
+                val shield = config.socketShieldDir?.let(::SocketShield)
+                    ?.takeIf { it.prepare(sitesOff) != null }
+                builder.addJcefArgs(*featureSwitches(config.socketShieldDir.takeIf { shield != null }))
                 // The Tor child's one and only network route:
                 // the whole process is pinned to the daemon's
                 // SOCKS port by command line (no preferences —
@@ -432,6 +496,14 @@ open class CefHost(
                         }
                         client = c
                         wireHandlers(c)
+                        socketShield = shield
+                        if (!config.torChild) {
+                            for (scheme in listOf("http", "https")) {
+                                if (!built.registerSchemeHandlerFactory(scheme, "", WorkerRequests())) {
+                                    System.err.println("ogre-engine: $scheme requests of workers are not judged")
+                                }
+                            }
+                        }
                         if (config.torChild) {
                             // D-02 early attempt: pin the WebRTC
                             // leak guard BEFORE any browser exists.
@@ -443,6 +515,7 @@ open class CefHost(
                             torWebRtcGuard.recordEarlyAttempt(attemptTorWebRtcPolicy())
                         }
                         engineState = EngineState.READY
+                        if (events.unprotectedSites() != sitesOff) protectionChanged()
                         onPhase(StartupPhase.ENGINE_READY)
                         events.onEngineReady()
                     } catch (t: Throwable) {
@@ -480,6 +553,9 @@ open class CefHost(
         bootstrapBrowser = null
         bootstrapFrame?.let { runCatching { it.dispose() } }
         bootstrapFrame = null
+        applyAgain = false
+        afterApply.clear()
+        sitesApplied()
         synchronized(privateLock) { privatePending.clear() }
         privateWanted.clear()
         heldTorLoads.clear()
@@ -626,7 +702,7 @@ open class CefHost(
         } else {
             cosmeticNonces[tabId] ?: return
         }
-        val host = UrlLogic.hostOf(url)
+        val host = RequestHost.of(url)
         for (script in CosmeticRules.scriptsFor(host, nonce)) {
             runCatching { frame.executeJavaScript(script, url, 0) }
         }
@@ -716,22 +792,140 @@ open class CefHost(
         try {
             val browser = newBrowser(c, "about:blank", null) ?: return
             bootstrapBrowser = browser
-            val component = browser.uiComponent
-            if (component != null) {
-                val frame = Frame()
-                frame.isUndecorated = true
-                frame.setSize(1, 1)
-                frame.setLocation(-32_000, -32_000)
-                frame.add(component, BorderLayout.CENTER)
-                frame.isVisible = true
-                bootstrapFrame = frame
-                // Windows never paints this window, and JCEF waits
-                // for a paint: without this no private tab opened.
-                creating[browser]?.start() ?: component.repaint()
-            }
+            bootstrapFrame = offScreen(browser)
         } catch (e: Exception) {
             failAllPendingPrivate()
         }
+    }
+
+    /** A window nobody sees, for a browser with no tab of its own. */
+    private fun offScreen(browser: CefBrowser, takesFocus: Boolean = true): Frame? {
+        val component = browser.uiComponent ?: return null
+        val frame = Frame()
+        frame.isUndecorated = true
+        if (!takesFocus) {
+            frame.type = java.awt.Window.Type.UTILITY
+            frame.focusableWindowState = false
+        }
+        frame.setSize(1, 1)
+        frame.setLocation(-32_000, -32_000)
+        frame.add(component, BorderLayout.CENTER)
+        frame.isVisible = true
+        // Windows never paints this window, and JCEF waits
+        // for a paint: without this no private tab opened.
+        creating[browser]?.start() ?: component.repaint()
+        return frame
+    }
+
+    // -- Shields per site, for what Chromium decides itself ------------------
+
+    @Volatile private var socketShield: SocketShield? = null
+    @Volatile private var applyBrowser: CefBrowser? = null
+    private var applyFrame: Frame? = null
+    private var applyTimer: Timer? = null
+    private var applyAgain = false
+
+    /** Page loads that wait for the rules, by tab. */
+    private val afterApply = LinkedHashMap<String, String>()
+
+    /** Shields were switched for a site (event thread). */
+    fun protectionChanged() {
+        val shield = socketShield ?: return
+        runCatching { shield.setSites(events.unprotectedSites()) }
+            .onFailure { System.err.println("ogre-engine: sites not written: $it") }
+        applySites()
+    }
+
+    /** Has Chromium take over sites.json, through a page of the
+     *  extension that is open only for that moment (event thread). */
+    private fun applySites() {
+        if (applyBrowser != null) {
+            applyAgain = true
+            return
+        }
+        val browser = client?.let { newBrowser(it, SocketShield.APPLY_URL, null) } ?: return loadWaiting()
+        applyBrowser = browser
+        applyFrame = offScreen(browser, takesFocus = false)
+        applyTimer = Timer(APPLY_WAIT_MS) {
+            System.err.println("ogre-engine: no answer about the WebSocket rules")
+            sitesApplied()
+        }.apply { isRepeats = false; start() }
+    }
+
+    private fun sitesApplied() {
+        val browser = applyBrowser ?: return
+        applyTimer?.stop()
+        applyBrowser = null
+        close(browser)
+        applyFrame?.let { runCatching { it.dispose() } }
+        applyFrame = null
+        if (applyAgain) {
+            applyAgain = false
+            applySites()
+        } else {
+            loadWaiting()
+        }
+    }
+
+    private fun loadWaiting() {
+        val waiting = afterApply.toMap()
+        afterApply.clear()
+        for ((tabId, url) in waiting) browsers[tabId]?.loadURL(url)
+    }
+
+    // -- requests without a tab ----------------------------------------------
+
+    /** Requests made by a service worker or a shared worker of a
+     *  normal tab reach none of the handlers below: they have no
+     *  browser, and JCEF offers no handler for the global context
+     *  (a private tab's context has one, see
+     *  [ContextResourceHandler]). Chromium does ask here who serves
+     *  an address, and only a listed one is answered: refused. For
+     *  every other request the answer is "nobody", and Chromium
+     *  goes on as if it had not asked. */
+    private inner class WorkerRequests : CefSchemeHandlerFactory {
+        override fun create(
+            browser: CefBrowser?, frame: CefFrame?, schemeName: String?, request: CefRequest?,
+        ): CefResourceHandler? {
+            if (browser != null || request == null) return null
+            val category = judgeWorkerRequest(
+                request.url ?: "", request.resourceType, request.method ?: "GET",
+                request.referrerURL ?: "", request.firstPartyForCookies ?: "",
+            ) ?: return null
+            events.onRequestBlocked(UNATTRIBUTED_TAB, category)
+            return RefusedRequest()
+        }
+    }
+
+    private class RefusedRequest : CefResourceHandlerAdapter() {
+        override fun processRequest(request: CefRequest?, callback: CefCallback?): Boolean = false
+    }
+
+    /** The shield category to count, or null to let the request go.
+     *  [referrer] names the worker's page or script; when the page
+     *  hides it, only [site] is known, the page's domain without its
+     *  subdomain. */
+    internal fun judgeWorkerRequest(
+        url: String, resourceType: CefRequest.ResourceType?, method: String,
+        referrer: String, site: String,
+    ): Int? {
+        val host = RequestHost.of(url)
+        val pageHost = RequestHost.of(referrer).ifEmpty { RequestHost.of(site) }
+        if (host == pageHost && isLocalAddress(host)) return null
+        val type = reqTypeOf(resourceType)
+        val category = judge(url, host, type, pageHost, method) ?: return null
+        val off = events.unprotectedSites()
+        if (pageHost in off) return null
+        if (referrer.isEmpty() && off.any { it.endsWith(".$pageHost") }) return null
+        // A service worker passes its page's requests on, and each
+        // of them arrives as XHR, whatever it was.
+        if (type == FilterRules.ReqType.XHR && PASSED_ON.any {
+                FilterRules.decide(url, it, pageHost, method) == FilterRules.Decision.AllowByException
+            }
+        ) {
+            return null
+        }
+        return category
     }
 
     /** The watchdog running for each waiting private tab. */
@@ -999,7 +1193,7 @@ open class CefHost(
         method: String, topLevelNavigation: Boolean = false,
         ownerTab: String? = null,
     ): Pair<String, Int>? {
-        val host = UrlLogic.hostOf(url ?: "")
+        val host = RequestHost.of(url ?: "")
         if (host.isEmpty()) return null
         val tabId = browser?.let { tabIdFor(it) } ?: ownerTab ?: UNATTRIBUTED_TAB
         if (!events.isProtectionOn(tabId)) return null
@@ -1025,16 +1219,21 @@ open class CefHost(
         // the flat host list, which is what @@||host/path means;
         // a scoped block rule blocks at its own granularity,
         // counted under the host's shield category.
-        when (val d = FilterRules.decide(url ?: "", type, pageHost, method)) {
-            is FilterRules.Decision.Block -> return tabId to d.category
+        return judge(url ?: "", host, type, pageHost, method)?.let { tabId to it }
+    }
+
+    /** The lists' word on one request: its shield category when it
+     *  is to be blocked, else null. */
+    private fun judge(
+        url: String, host: String, type: FilterRules.ReqType, pageHost: String, method: String,
+    ): Int? {
+        when (val d = FilterRules.decide(url, type, pageHost, method)) {
+            is FilterRules.Decision.Block -> return d.category
             FilterRules.Decision.AllowByException -> return null
             null -> Unit
         }
-        if (Blocklist.isBlocked(host)) {
-            return tabId to
-                (FilterRules.categoryFor(host) ?: Blocklist.CATEGORY_DOMAIN)
-        }
-        return null
+        if (!Blocklist.isBlocked(host)) return null
+        return FilterRules.categoryFor(host) ?: Blocklist.CATEGORY_DOMAIN
     }
 
     /** CEF resource type -> the rule engine's type vocabulary. */
@@ -1124,7 +1323,11 @@ open class CefHost(
             // URLs to Tor space before they can reach here; this
             // is the engine-side wall behind it. The Tor child
             // (torChild) is exempt — onion is its normal case.
-            if (!config.torChild && UrlLogic.isOnion(request.url ?: "")) {
+            if (!config.torChild && RequestHost.isOnion(request.url ?: "")) {
+                return true
+            }
+            // The extension's one page is the browser's own.
+            if ((request.url ?: "").startsWith(SocketShield.ORIGIN) && browser !== applyBrowser) {
                 return true
             }
             // Listed requests are cancelled before they load —
@@ -1143,9 +1346,9 @@ open class CefHost(
                 FilterRules.ReqType.SUBDOCUMENT
             }
             val navPageHost = if (frame.isMain) {
-                UrlLogic.hostOf(request.url ?: "")
+                RequestHost.of(request.url ?: "")
             } else {
-                UrlLogic.hostOf(browser.url ?: "")
+                RequestHost.of(browser.url ?: "")
             }
             blockedCountTab(
                 browser, request.url, navType, navPageHost,
@@ -1170,6 +1373,18 @@ open class CefHost(
                     browser.loadURL(target)
                     return true
                 }
+            }
+            val tabId = tabIdFor(browser) ?: return false
+            if (frame.isMain && request.method == "GET" && tabKinds[tabId] == TabKind.NORMAL &&
+                socketShield?.entered(RequestHost.of(request.url ?: "")) == true
+            ) {
+                // A third of a second, once per such host and start.
+                val url = request.url
+                onEdt {
+                    afterApply[tabId] = url
+                    applySites()
+                }
+                return true
             }
             return false
         }
@@ -1252,10 +1467,10 @@ open class CefHost(
             // D-01 second backstop (1.1.1): a main-frame onion
             // load that somehow passed onBeforeBrowse is still
             // cancelled here in the main process (see there).
-            if (!config.torChild && topLevel && UrlLogic.isOnion(request.url ?: "")) {
+            if (!config.torChild && topLevel && RequestHost.isOnion(request.url ?: "")) {
                 return true
             }
-            val pageHost = UrlLogic.hostOf(frame?.url ?: browser?.url ?: initiator ?: "")
+            val pageHost = RequestHost.of(frame?.url ?: browser?.url ?: initiator ?: "")
             val countResult = blockedCountTab(
                 browser, request.url, reqTypeOf(request.resourceType),
                 pageHost, request.method ?: "GET",
@@ -1284,7 +1499,7 @@ open class CefHost(
 
         private fun allowed(browser: CefBrowser?, cookie: CefCookie): Boolean {
             val tabId = browser?.let { tabIdFor(it) } ?: ownerTab ?: return true
-            val pageHost = UrlLogic.hostOf(browser?.url ?: initiator ?: "")
+            val pageHost = RequestHost.of(browser?.url ?: initiator ?: "")
             val domain = cookie.domain.trim().trimStart('.').lowercase()
             if (domain.isEmpty() || pageHost.isEmpty()) return true
             if (pageHost == domain || pageHost.endsWith(".$domain")) return true
@@ -1414,6 +1629,11 @@ open class CefHost(
         }
 
         override fun onTitleChange(browser: CefBrowser, title: String) {
+            if (browser === applyBrowser) {
+                if (title.startsWith(SocketShield.REFUSED)) System.err.println("ogre-engine: $title")
+                if (title.startsWith("ogre-shields")) onEdt { if (browser === applyBrowser) sitesApplied() }
+                return
+            }
             val tabId = tabIdFor(browser) ?: return
             events.onTabTitle(tabId, title)
         }

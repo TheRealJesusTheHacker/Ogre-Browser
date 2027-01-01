@@ -18,6 +18,7 @@ import net.sentinelsafeguard.browserapp.data.SessionPersistence
 import net.sentinelsafeguard.browserapp.data.SettingsStore
 import net.sentinelsafeguard.browserapp.data.SitePolicy
 import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
+import net.sentinelsafeguard.browserapp.engine.RequestHost
 import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.engine.CefHostEvents
 import net.sentinelsafeguard.browserapp.engine.CosmeticCounts
@@ -642,13 +643,13 @@ class BrowserController(
 
     fun protectionOn(tab: TabState): Boolean {
         uiFor(tab.id).protectionOverride?.let { return it }
-        val host = UrlLogic.hostOf(tab.url)
+        val host = RequestHost.of(tab.url)
         return SitePolicy.effectiveTrackingProtection(siteSettings.overrideFor(host))
     }
 
     fun protectionSource(tab: TabState): SitePolicy.Source {
         if (uiFor(tab.id).protectionOverride != null) return SitePolicy.Source.USER
-        val host = UrlLogic.hostOf(tab.url)
+        val host = RequestHost.of(tab.url)
         return if (siteSettings.overrideFor(host)?.trackingProtection != null) {
             SitePolicy.Source.USER
         } else {
@@ -658,8 +659,12 @@ class BrowserController(
 
     fun setProtection(tab: TabState, on: Boolean) {
         if (tab.kind == TabKind.NORMAL) {
-            val host = UrlLogic.hostOf(tab.url)
-            if (host.isNotBlank()) siteSettings.setTrackingProtection(host, on)
+            val host = RequestHost.of(tab.url)
+            if (host.isNotBlank()) {
+                siteSettings.setTrackingProtection(host, on)
+                unprotected = sitesWithShieldsOff()
+                this.host.protectionChanged()
+            }
         } else {
             uiFor(tab.id).protectionOverride = on
         }
@@ -998,6 +1003,14 @@ class BrowserController(
         val tab = tabStore.tabs.firstOrNull { it.id == tabId } ?: return true
         return protectionOn(tab)
     }
+
+    /** Read on the engine's threads, so never changed in place. */
+    @Volatile private var unprotected = sitesWithShieldsOff()
+
+    private fun sitesWithShieldsOff(): Set<String> =
+        siteSettings.allOverrides().filterValues { it.trackingProtection == false }.keys
+
+    override fun unprotectedSites(): Set<String> = unprotected
 
     override fun onPopup(sourceTabId: String, targetUrl: String) {
         onEdt {

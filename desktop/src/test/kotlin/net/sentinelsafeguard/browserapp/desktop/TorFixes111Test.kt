@@ -255,7 +255,7 @@ class TorFixes111Test {
         // Engine backstop: the main process cancels onion
         // navigations in onBeforeBrowse; the child is exempt.
         val cefHost = mainSource("engine/CefHost.kt")
-        assertTrue(cefHost.contains("!config.torChild && UrlLogic.isOnion(request.url"))
+        assertTrue(cefHost.contains("!config.torChild && RequestHost.isOnion(request.url"))
     }
 
     @Test

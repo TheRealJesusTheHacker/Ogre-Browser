@@ -1,6 +1,7 @@
 package net.sentinelsafeguard.browserapp.desktop
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -64,6 +65,10 @@ private fun showNotResponding() {
 
 fun main(args: Array<String>) {
     StartupPreload.start()
+    // Menus and dialogs as windows of their own. Drawn inside the
+    // main one they end up BEHIND the page, which is a native
+    // surface: through 1.6.2 an open page hid most of the menu.
+    if (System.getProperty("compose.layers.type") == null) System.setProperty("compose.layers.type", "WINDOW")
     // Tor child process dispatch (Desktop 1.0.3): a launch
     // carrying the child flag IS the Tor window process — its
     // own engine, its own profile, the daemon's SOCKS pin. It
@@ -100,6 +105,7 @@ fun main(args: Array<String>) {
             icon = windowIcon(),
             state = rememberFittedWindowState(1280f, 860f),
         ) {
+            remember { DarkFrame.install(window) }
             controller.frameProvider = { window }
             AfterFirstFrame {
                 startup.mark(StartupPhase.FIRST_FRAME)

@@ -17,6 +17,7 @@ import net.sentinelsafeguard.browserapp.data.SiteSettingsStore
 import net.sentinelsafeguard.browserapp.desktop.DataDirs
 import net.sentinelsafeguard.browserapp.desktop.DesktopSettings
 import net.sentinelsafeguard.browserapp.desktop.StartupLog
+import net.sentinelsafeguard.browserapp.engine.RequestHost
 import net.sentinelsafeguard.browserapp.engine.CefHost
 import net.sentinelsafeguard.browserapp.engine.CefHostEvents
 import net.sentinelsafeguard.browserapp.engine.CosmeticCounts
@@ -374,7 +375,7 @@ class TorWindowController(
 
     fun protectionOn(tab: TabState): Boolean {
         uiFor(tab.id).protectionOverride?.let { return it }
-        val host = UrlLogic.hostOf(tab.url)
+        val host = RequestHost.of(tab.url)
         return SitePolicy.effectiveTrackingProtection(siteSettings.overrideFor(host))
     }
 
