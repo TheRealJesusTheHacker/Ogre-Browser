@@ -1,7 +1,5 @@
 package net.sentinelsafeguard.browserapp.engine
 
-import net.sentinelsafeguard.browserapp.tabs.UrlLogic
-
 // ---------------------------------------------------------------------------
 // The desktop HTTPS posture, pure and unit-pinned: a main-frame
 // navigation to http:// is upgraded to https:// before the engine
@@ -18,10 +16,10 @@ object HttpsPolicy {
      *  upgraded (not http, loopback, or an onion service). */
     fun upgradedUrl(url: String): String? {
         if (!url.startsWith("http://")) return null
-        val host = UrlLogic.hostOf(url)
+        val host = RequestHost.of(url)
         if (host.isEmpty()) return null
         if (isLocalHost(host)) return null
-        if (UrlLogic.isOnion(url)) return null
+        if (RequestHost.isOnion(url)) return null
         return "https://" + url.removePrefix("http://")
     }
 

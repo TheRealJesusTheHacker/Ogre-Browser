@@ -16,7 +16,9 @@ The engine stays Chromium 152. Android stays at version 1.4.0.
 
 ### Privacy
 - **The engine no longer contacts Google by itself.** Before, it did so seconds after every start: update checks, clock, account check, search warm-up.
-- **Known limits:** WebSocket connections are not judged by the blocker in any tab, and service worker and shared worker requests are judged in private tabs only.
+- **The blocker covers more in normal tabs**: WebSocket connections, and requests made by service workers and shared workers. Switching Shields off for a site still frees them, without a restart.
+- **Fixed: unusual addresses slipped past the blocker.** An ad or tracker address with a character such as `|` or `{` in it was not recognized, in any tab. The same addresses also missed the HTTPS upgrade and the removal of tracking parameters.
+- **Known limits:** WebSocket connections are not judged in private tabs, in the Tor window, or when a service worker or shared worker opens them. The Tor window does not judge requests made by those workers either.
 
 ### Signing (Android)
 Signed with the Ogre Browser release key

@@ -9,7 +9,6 @@ import net.sentinelsafeguard.browserapp.desktop.DefaultBrowserLogic
 import net.sentinelsafeguard.browserapp.desktop.OsKind
 import net.sentinelsafeguard.browserapp.desktop.StartupPhase
 import net.sentinelsafeguard.browserapp.tabs.TabKind
-import net.sentinelsafeguard.browserapp.tabs.UrlLogic
 import org.cef.CefApp
 import org.cef.CefClient
 import org.cef.CefSettings
@@ -703,7 +702,7 @@ open class CefHost(
         } else {
             cosmeticNonces[tabId] ?: return
         }
-        val host = UrlLogic.hostOf(url)
+        val host = RequestHost.of(url)
         for (script in CosmeticRules.scriptsFor(host, nonce)) {
             runCatching { frame.executeJavaScript(script, url, 0) }
         }
@@ -902,11 +901,6 @@ open class CefHost(
         override fun processRequest(request: CefRequest?, callback: CefCallback?): Boolean = false
     }
 
-    /** Chromium leaves characters in an address, "|" among them,
-     *  that java.net.URI does not take: hostOf is empty then. */
-    private fun looseHostOf(url: String): String =
-        url.substringAfter("://", "").takeWhile { it !in "/?#" }.substringAfterLast('@').substringBeforeLast(':')
-
     /** The shield category to count, or null to let the request go.
      *  [referrer] names the worker's page or script; when the page
      *  hides it, only [site] is known, the page's domain without its
@@ -915,8 +909,8 @@ open class CefHost(
         url: String, resourceType: CefRequest.ResourceType?, method: String,
         referrer: String, site: String,
     ): Int? {
-        val host = UrlLogic.hostOf(url).ifEmpty { looseHostOf(url) }
-        val pageHost = UrlLogic.hostOf(referrer).ifEmpty { UrlLogic.hostOf(site) }
+        val host = RequestHost.of(url)
+        val pageHost = RequestHost.of(referrer).ifEmpty { RequestHost.of(site) }
         if (host == pageHost && isLocalAddress(host)) return null
         val type = reqTypeOf(resourceType)
         val category = judge(url, host, type, pageHost, method) ?: return null
@@ -1199,7 +1193,7 @@ open class CefHost(
         method: String, topLevelNavigation: Boolean = false,
         ownerTab: String? = null,
     ): Pair<String, Int>? {
-        val host = UrlLogic.hostOf(url ?: "")
+        val host = RequestHost.of(url ?: "")
         if (host.isEmpty()) return null
         val tabId = browser?.let { tabIdFor(it) } ?: ownerTab ?: UNATTRIBUTED_TAB
         if (!events.isProtectionOn(tabId)) return null
@@ -1329,7 +1323,7 @@ open class CefHost(
             // URLs to Tor space before they can reach here; this
             // is the engine-side wall behind it. The Tor child
             // (torChild) is exempt — onion is its normal case.
-            if (!config.torChild && UrlLogic.isOnion(request.url ?: "")) {
+            if (!config.torChild && RequestHost.isOnion(request.url ?: "")) {
                 return true
             }
             // The extension's one page is the browser's own.
@@ -1352,9 +1346,9 @@ open class CefHost(
                 FilterRules.ReqType.SUBDOCUMENT
             }
             val navPageHost = if (frame.isMain) {
-                UrlLogic.hostOf(request.url ?: "")
+                RequestHost.of(request.url ?: "")
             } else {
-                UrlLogic.hostOf(browser.url ?: "")
+                RequestHost.of(browser.url ?: "")
             }
             blockedCountTab(
                 browser, request.url, navType, navPageHost,
@@ -1382,7 +1376,7 @@ open class CefHost(
             }
             val tabId = tabIdFor(browser) ?: return false
             if (frame.isMain && request.method == "GET" && tabKinds[tabId] == TabKind.NORMAL &&
-                socketShield?.entered(UrlLogic.hostOf(request.url ?: "")) == true
+                socketShield?.entered(RequestHost.of(request.url ?: "")) == true
             ) {
                 // A third of a second, once per such host and start.
                 val url = request.url
@@ -1473,10 +1467,10 @@ open class CefHost(
             // D-01 second backstop (1.1.1): a main-frame onion
             // load that somehow passed onBeforeBrowse is still
             // cancelled here in the main process (see there).
-            if (!config.torChild && topLevel && UrlLogic.isOnion(request.url ?: "")) {
+            if (!config.torChild && topLevel && RequestHost.isOnion(request.url ?: "")) {
                 return true
             }
-            val pageHost = UrlLogic.hostOf(frame?.url ?: browser?.url ?: initiator ?: "")
+            val pageHost = RequestHost.of(frame?.url ?: browser?.url ?: initiator ?: "")
             val countResult = blockedCountTab(
                 browser, request.url, reqTypeOf(request.resourceType),
                 pageHost, request.method ?: "GET",
@@ -1505,7 +1499,7 @@ open class CefHost(
 
         private fun allowed(browser: CefBrowser?, cookie: CefCookie): Boolean {
             val tabId = browser?.let { tabIdFor(it) } ?: ownerTab ?: return true
-            val pageHost = UrlLogic.hostOf(browser?.url ?: initiator ?: "")
+            val pageHost = RequestHost.of(browser?.url ?: initiator ?: "")
             val domain = cookie.domain.trim().trimStart('.').lowercase()
             if (domain.isEmpty() || pageHost.isEmpty()) return true
             if (pageHost == domain || pageHost.endsWith(".$domain")) return true

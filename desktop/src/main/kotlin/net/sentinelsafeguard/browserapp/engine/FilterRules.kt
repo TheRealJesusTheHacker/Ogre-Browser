@@ -242,7 +242,7 @@ object FilterRules {
             url: String, type: ReqType, pageHost: String,
             method: String = "GET",
         ): Decision? {
-            val host = net.sentinelsafeguard.browserapp.tabs.UrlLogic.hostOf(url)
+            val host = RequestHost.of(url)
             if (host.isEmpty()) return null
             val target = targetOf(url, host)
             val firstParty = pageHost.isEmpty() ||
